@@ -1,0 +1,12 @@
+{
+    "name": "wagner/projeto-c",
+    "autoload": {
+        "psr-4": {
+            "Wagner\\ProjetoC\\": "src/"
+        },
+        "files": [
+            "src/Support/icons.php"
+        ]
+    },
+    "require": {}
+}
