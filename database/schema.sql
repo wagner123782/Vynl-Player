@@ -14,3 +14,48 @@ CREATE TABLE musics (
     youtube_id     TEXT NOT NULL DEFAULT '',-- ID do vídeo de origem ('' = envio local/pasta)
     created_at     TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Módulo YouTube Music interno (também criado automaticamente pelo model Ytmusic)
+CREATE TABLE IF NOT EXISTS ytm_tracks (
+    video_id    TEXT PRIMARY KEY,
+    title       TEXT NOT NULL DEFAULT '',
+    artist      TEXT NOT NULL DEFAULT '',
+    duration    INTEGER NOT NULL DEFAULT 0,
+    thumbnail   TEXT NOT NULL DEFAULT '',
+    views       INTEGER NOT NULL DEFAULT 0,
+    likes       INTEGER NOT NULL DEFAULT 0,
+    description TEXT NOT NULL DEFAULT '',
+    updated_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS ytm_playlists (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    name       TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS ytm_playlist_items (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    playlist_id INTEGER NOT NULL REFERENCES ytm_playlists(id) ON DELETE CASCADE,
+    video_id    TEXT NOT NULL,
+    position    INTEGER NOT NULL DEFAULT 0,
+    created_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (playlist_id, video_id)
+);
+
+CREATE TABLE IF NOT EXISTS ytm_likes (
+    video_id   TEXT PRIMARY KEY,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS ytm_history (
+    video_id   TEXT PRIMARY KEY,
+    played_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    play_count INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS ytm_mixes (
+    video_id    TEXT PRIMARY KEY,
+    tracks_json TEXT NOT NULL,
+    fetched_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);

@@ -152,6 +152,51 @@ final class Youtube
     }
 
     /**
+     * Mix/rádio automática do YouTube a partir de um vídeo (lista `RD{id}`):
+     * inclui o próprio vídeo e os relacionados na ordem do mix.
+     * @return array<int, array{id:string,title:string,artist:string,duration:int,views:int,thumbnail:string,url:string}>
+     */
+    public static function mix(string $videoId, int $limit = 20): array
+    {
+        if (preg_match('/^[A-Za-z0-9_-]{11}$/', $videoId) !== 1) {
+            return [];
+        }
+        $limit = max(1, min($limit, 50));
+        [$exit, $stdout] = self::run([
+            '--flat-playlist', '--dump-single-json', '--no-warnings',
+            '--playlist-items', '1:' . $limit,
+            'https://www.youtube.com/watch?v=' . $videoId . '&list=RD' . $videoId,
+        ]);
+        if ($exit !== 0) {
+            return [];
+        }
+        $d = json_decode($stdout, true);
+        if (!is_array($d)) {
+            return [];
+        }
+        $out = [];
+        foreach (($d['entries'] ?? []) as $entry) {
+            if (!is_array($entry) || empty($entry['id'])) {
+                continue;
+            }
+            $id = (string) $entry['id'];
+            if (preg_match('/^[A-Za-z0-9_-]{11}$/', $id) !== 1 || isset($out[$id])) {
+                continue;
+            }
+            $out[$id] = [
+                'id' => $id,
+                'title' => (string) ($entry['title'] ?? 'Sem título'),
+                'artist' => (string) ($entry['channel'] ?? $entry['uploader'] ?? ''),
+                'duration' => isset($entry['duration']) ? (int) round((float) $entry['duration']) : 0,
+                'views' => (int) ($entry['view_count'] ?? 0),
+                'thumbnail' => self::thumbnailUrl($id),
+                'url' => self::watchUrl($id),
+            ];
+        }
+        return array_values($out);
+    }
+
+    /**
      * Busca vídeos. Se $query for um link do YouTube, devolve só aquele vídeo.
      * @return array<int, array{id:string,title:string,artist:string,duration:int,views:int,thumbnail:string,url:string}>
      */

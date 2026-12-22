@@ -5,6 +5,7 @@ $favActive = !empty($_GET['fav']);
 $searchValue = (string) ($_GET['q'] ?? '');
 $uploadActive = $currentPath === '/upload';
 $youtubeActive = str_starts_with($currentPath, '/youtube');
+$ytmusicActive = str_starts_with($currentPath, '/ytmusic');
 $libraryActive = $currentPath === '/' && !$favActive;
 ?>
 <!DOCTYPE html>
@@ -36,6 +37,7 @@ $libraryActive = $currentPath === '/' && !$favActive;
             <a class="nav-upload <?= $uploadActive ? 'is-active' : '' ?>" href="/upload"><?= icon('plus', 18) ?>
                 Enviar</a>
             <a href="/youtube" class="<?= $youtubeActive ? 'is-active' : '' ?>"><?= icon('download', 18) ?> YouTube</a>
+            <a href="/ytmusic" class="<?= $ytmusicActive ? 'is-active' : '' ?>"><?= icon('video', 18) ?> YouTube Music</a>
         </nav>
 
         <?php if ($genres): ?>

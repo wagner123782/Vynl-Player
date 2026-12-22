@@ -15,7 +15,7 @@ if (PHP_SAPI === 'cli-server') {
 require dirname(__DIR__) . '/vendor/autoload.php';
 
 use Wagner\ProjetoC\Core\Router;
-use Wagner\ProjetoC\Controllers\{HomeController, MusicController, YoutubeController};
+use Wagner\ProjetoC\Controllers\{HomeController, MusicController, YoutubeController, YtmusicController};
 
 $router = new Router();
 
@@ -28,6 +28,27 @@ $router->get('/youtube', fn() => (new YoutubeController())->index());
 $router->get('/youtube/watch/{id}', fn(string $id) => (new YoutubeController())->watch($id));
 $router->post('/youtube/download', fn() => (new YoutubeController())->download());
 $router->post('/youtube/download-playlist', fn() => (new YoutubeController())->downloadPlaylist());
+// --- YouTube Music interno ---
+$router->get('/ytmusic', fn() => (new YtmusicController())->index());
+$router->get('/ytmusic/search', fn() => (new YtmusicController())->search());
+$router->get('/ytmusic/watch/{id}', fn(string $id) => (new YtmusicController())->watch($id));
+$router->get('/ytmusic/playlist/{id}', fn(string $id) => (new YtmusicController())->externalPlaylist($id));
+$router->post('/ytmusic/playlist/{id}/save', fn(string $id) => (new YtmusicController())->saveExternalPlaylist($id));
+$router->get('/ytmusic/playlists', fn() => (new YtmusicController())->playlists());
+$router->post('/ytmusic/playlists', fn() => (new YtmusicController())->createPlaylist());
+$router->get('/ytmusic/p/{id}', fn(string $id) => (new YtmusicController())->playlist($id));
+$router->post('/ytmusic/p/{id}/rename', fn(string $id) => (new YtmusicController())->renamePlaylist($id));
+$router->post('/ytmusic/p/{id}/delete', fn(string $id) => (new YtmusicController())->deletePlaylist($id));
+$router->get('/ytmusic/likes', fn() => (new YtmusicController())->likes());
+$router->get('/ytmusic/history', fn() => (new YtmusicController())->history());
+$router->post('/ytmusic/history/clear', fn() => (new YtmusicController())->clearHistory());
+$router->post('/ytmusic/api/like', fn() => (new YtmusicController())->apiLike());
+$router->post('/ytmusic/api/played', fn() => (new YtmusicController())->apiPlayed());
+$router->post('/ytmusic/api/playlist/new', fn() => (new YtmusicController())->apiPlaylistNew());
+$router->post('/ytmusic/api/playlist/{id}/add', fn(string $id) => (new YtmusicController())->apiPlaylistAdd($id));
+$router->post('/ytmusic/api/playlist/{id}/remove', fn(string $id) => (new YtmusicController())->apiPlaylistRemove($id));
+$router->post('/ytmusic/api/queue-playlist', fn() => (new YtmusicController())->apiQueuePlaylist());
+$router->get('/ytmusic/api/radio/{id}', fn(string $id) => (new YtmusicController())->apiRadio($id));
 $router->get('/music/{id}', fn(string $id) => (new MusicController())->show($id));
 $router->post('/music/{id}/update', fn(string $id) => (new MusicController())->update($id));
 $router->post('/music/{id}/favorite', fn(string $id) => (new MusicController())->favorite($id));

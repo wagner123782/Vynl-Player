@@ -9,8 +9,11 @@ Navegador ─▶ public/index.php (Router)
                 ├─▶ YoutubeController ──▶ buscar no YouTube, baixar MP3 (yt-dlp)
                 │        │
                 │        ├─▶ Services/Metadata (ffprobe/ffmpeg: tags, duração, capa embutida)
-                │        ├─▶ Services/Youtube (yt-dlp: busca, info, download)
+                │        ├─▶ Services/Youtube (yt-dlp: busca, info, download, mix/relacionados)
                 │        └─▶ Models/Music ─▶ SQLite (database/biblioteca.sqlite)
+                ├─▶ YtmusicController ─▶ YouTube Music interno (player, fila, rádio, playlists, curtidas)
+                │        ├─▶ Services/Youtube (mix/relacionados com cache)
+                │        └─▶ Models/Ytmusic ─▶ SQLite (tabelas ytm_*)
                 └─▶ Views (sidebar + player fixo com <audio>)
 Arquivos de áudio ─▶ public/musics/    Capas ─▶ public/covers/
 ```
@@ -38,6 +41,14 @@ Formatos: áudio até 100 MB · capa (opcional) até 5 MB. Enviar/excluir apaga 
 | POST | `/youtube/download-playlist` | Baixa as faixas da playlist (`limit` = primeiras N; pula já baixadas; álbum = nome da playlist) |
 | GET | `/music/{id}` | Ver/editar uma música |
 | POST | `/music/{id}/update` · `/favorite` · `/delete` | Salvar · estrela · excluir |
+| GET | `/ytmusic` | YouTube Music interno (home, buscas recentes e atalhos) |
+| GET | `/ytmusic/search?q=` · `/ytmusic/watch/{id}` | Busca e página de faixa com player embutido |
+| GET | `/ytmusic/playlist/{id}` · `/ytmusic/playlists` · `/ytmusic/p/{id}` | Playlists do YouTube e playlists próprias |
+| GET | `/ytmusic/likes` · `/ytmusic/history` | Curtidas e histórico de reprodução |
+| GET | `/ytmusic/api/radio/{id}` | Mix/rádio automática via `yt-dlp` (cache de 6h) |
+| POST | `/ytmusic/playlist/{id}/save` · `/ytmusic/playlists` · `/ytmusic/p/{id}/rename` · `/ytmusic/p/{id}/delete` | Salvar playlist do YouTube · criar/renomear/excluir playlist própria |
+| POST | `/ytmusic/api/like` · `/ytmusic/api/played` | Curtir/descurtir faixa · registrar reprodução |
+| POST | `/ytmusic/api/playlist/new` · `/ytmusic/api/playlist/{id}/add` · `/ytmusic/api/playlist/{id}/remove` · `/ytmusic/api/queue-playlist` | Criar playlist com faixa · adicionar/remover faixa · salvar fila atual |
 
 ## Rodar
 ```bash
@@ -51,8 +62,9 @@ php -S localhost:8000 -t public public/index.php
 | `public/` | `index.php`, CSS/JS, `musics/` (áudios), `covers/` (capas) |
 | `src/Core/` | `Database`, `Router`, `Controller` |
 | `src/Models/Music.php` | CRUD + filtros + estatísticas |
-| `src/Controllers/` | `HomeController`, `MusicController`, `YoutubeController` |
+| `src/Models/Ytmusic.php` | Playlists, curtidas, histórico, reproduções e cache de mixes |
+| `src/Controllers/` | `HomeController`, `MusicController`, `YoutubeController`, `YtmusicController` |
 | `src/Services/Metadata.php` | tags/duração (ffprobe), capa (ffmpeg), slug do nome |
-| `src/Services/Youtube.php` | busca/info/download do YouTube via `yt-dlp` (sem shell, args em array) |
-| `src/Views/` | `layouts/app.php`, `home.php`, `upload.php`, `music/edit.php`, `youtube/index.php`, `youtube/watch.php` |
-| `database/` | `schema.sql`, `seed.php`, `biblioteca.sqlite` |
+| `src/Services/Youtube.php` | busca/info/download e mix do YouTube via `yt-dlp` (sem shell, args em array) |
+| `src/Views/` | `layouts/`, `home.php`, `upload.php`, `music/edit.php`, `youtube/`, `ytmusic/` |
+| `database/` | `schema.sql`, `seed.php`, `biblioteca.sqlite` (inclui tabelas `ytm_*`) |
