@@ -15,7 +15,7 @@ if (PHP_SAPI === 'cli-server') {
 require dirname(__DIR__) . '/vendor/autoload.php';
 
 use Wagner\ProjetoC\Core\Router;
-use Wagner\ProjetoC\Controllers\{HomeController, MusicController, YoutubeController, YtmusicController};
+use Wagner\ProjetoC\Controllers\{HomeController, MusicController, SettingsController, YoutubeController, YtmusicController};
 
 $router = new Router();
 
@@ -24,6 +24,13 @@ $router->get('/', fn() => (new HomeController())->index());
 $router->get('/upload', fn() => (new MusicController())->uploadForm());
 $router->post('/upload', fn() => (new MusicController())->store());
 $router->post('/sync', fn() => (new MusicController())->sync());
+$router->get('/settings', fn() => (new SettingsController())->index());
+$router->post('/settings/theme', fn() => (new SettingsController())->theme());
+$router->post('/settings/background', fn() => (new SettingsController())->background());
+$router->post('/settings/background/remove', fn() => (new SettingsController())->removeBackground());
+$router->post('/settings/floats', fn() => (new SettingsController())->floats());
+$router->post('/settings/floats/gifs', fn() => (new SettingsController())->uploadFloats());
+$router->post('/settings/floats/gifs/remove', fn() => (new SettingsController())->removeFloatGif());
 $router->get('/youtube', fn() => (new YoutubeController())->index());
 $router->get('/youtube/watch/{id}', fn(string $id) => (new YoutubeController())->watch($id));
 $router->post('/youtube/download', fn() => (new YoutubeController())->download());

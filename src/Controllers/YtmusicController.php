@@ -463,6 +463,7 @@ final class YtmusicController extends Controller
             'ytmLikedCount' => $this->model->likesCount(),
             'ytmLikedIds' => array_keys($data['likedIds']),
             'ytmCurrentPath' => (string) (parse_url($_SERVER['REQUEST_URI'] ?? '/ytmusic', PHP_URL_PATH) ?: '/ytmusic'),
+            'appSettings' => (new \Wagner\ProjetoC\Models\Setting())->all(),
         ];
         extract($data + $layout, EXTR_SKIP);
 

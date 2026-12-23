@@ -1,4 +1,7 @@
 <?php
+require_once dirname(__DIR__, 2) . '/Support/themes.php';
+require_once dirname(__DIR__, 2) . '/Support/floats.php';
+
 $path = $ytmCurrentPath ?? '/ytmusic';
 $isHome = $path === '/ytmusic' || $path === '/ytmusic/';
 $isSearch = $path === '/ytmusic/search';
@@ -8,19 +11,33 @@ $isPlaylists = $path === '/ytmusic/playlists' || str_starts_with($path, '/ytmusi
 $headerQuery = $isSearch ? (string) ($_GET['q'] ?? '') : '';
 $sidebarPlaylists = $ytmPlaylists ?? [];
 $likedCount = (int) ($ytmLikedCount ?? 0);
+
+$vynlAppearance = vynl_appearance($appSettings ?? []);
+$vynlHtmlAttrs = '';
+if ($vynlAppearance['theme'] !== 'default') {
+    $vynlHtmlAttrs .= ' data-theme="' . htmlspecialchars($vynlAppearance['theme']) . '"';
+}
+if ($vynlAppearance['background_url'] !== '') {
+    $vynlHtmlAttrs .= ' class="has-custom-bg" style="--custom-bg-image: url(\''
+        . htmlspecialchars($vynlAppearance['background_url'])
+        . '\'); --custom-bg-veil: ' . $vynlAppearance['veil'] . '%"';
+}
 ?>
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="pt-BR"<?= $vynlHtmlAttrs ?>>
 
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?= htmlspecialchars($title ?? 'YouTube Music') ?> · YouTube Music · Vynl</title>
+    <?php require __DIR__ . '/_theme-init.php'; ?>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/css/app.css">
     <link rel="stylesheet" href="/css/ytmusic.css">
+    <link rel="stylesheet" href="/css/themes.css">
+    <link rel="stylesheet" href="/css/settings.css">
 </head>
 
 <body class="ytm-body">
@@ -82,6 +99,9 @@ $likedCount = (int) ($ytmLikedCount ?? 0);
                 <a href="/youtube" class="ytm-back" title="Buscar e baixar MP3 do YouTube">
                     <?= icon('download', 16) ?> Baixar MP3
                 </a>
+                <a href="/settings" class="ytm-back" title="Configurações de tema e fundo">
+                    <?= icon('settings', 16) ?> Configurações
+                </a>
             </div>
         </aside>
         <div class="ytm-backdrop" id="ytm-backdrop" hidden></div>
@@ -99,6 +119,7 @@ $likedCount = (int) ($ytmLikedCount ?? 0);
                            autocomplete="off">
                     <button class="btn" type="submit"><?= icon('search', 15) ?><span class="ytm-search-btn-label">Buscar</span></button>
                 </form>
+                <?php require __DIR__ . '/_theme-picker.php'; ?>
                 <span class="ytm-topbar-badge" title="Player interno do YouTube">YouTube Music interno</span>
             </header>
 
@@ -279,6 +300,8 @@ $likedCount = (int) ($ytmLikedCount ?? 0);
         ], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?></script>
     </div>
     <script src="/js/ytmusic.js"></script>
+    <script src="/js/theme.js"></script>
+    <?php require __DIR__ . '/_floats.php'; ?>
 </body>
 
 </html>

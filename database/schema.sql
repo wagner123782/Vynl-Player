@@ -15,6 +15,12 @@ CREATE TABLE musics (
     created_at     TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Preferências visuais: tema e fundo personalizado
+CREATE TABLE IF NOT EXISTS settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL DEFAULT ''
+);
+
 -- Módulo YouTube Music interno (também criado automaticamente pelo model Ytmusic)
 CREATE TABLE IF NOT EXISTS ytm_tracks (
     video_id    TEXT PRIMARY KEY,

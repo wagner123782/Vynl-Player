@@ -1,4 +1,7 @@
 <?php
+require_once dirname(__DIR__, 2) . '/Support/themes.php';
+require_once dirname(__DIR__, 2) . '/Support/floats.php';
+
 $currentPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
 $activeGenre = trim((string) ($_GET['genre'] ?? ''));
 $favActive = !empty($_GET['fav']);
@@ -7,9 +10,21 @@ $uploadActive = $currentPath === '/upload';
 $youtubeActive = str_starts_with($currentPath, '/youtube');
 $ytmusicActive = str_starts_with($currentPath, '/ytmusic');
 $libraryActive = $currentPath === '/' && !$favActive;
+$settingsActive = $currentPath === '/settings';
+
+$vynlAppearance = vynl_appearance($appSettings ?? []);
+$vynlHtmlAttrs = '';
+if ($vynlAppearance['theme'] !== 'default') {
+    $vynlHtmlAttrs .= ' data-theme="' . htmlspecialchars($vynlAppearance['theme']) . '"';
+}
+if ($vynlAppearance['background_url'] !== '') {
+    $vynlHtmlAttrs .= ' class="has-custom-bg" style="--custom-bg-image: url(\''
+        . htmlspecialchars($vynlAppearance['background_url'])
+        . '\'); --custom-bg-veil: ' . $vynlAppearance['veil'] . '%"';
+}
 ?>
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="pt-BR"<?= $vynlHtmlAttrs ?>>
 
 <head>
     <meta charset="UTF-8">
@@ -17,12 +32,15 @@ $libraryActive = $currentPath === '/' && !$favActive;
 
     <title><?= htmlspecialchars($title ?? 'Vynl') ?> · Vynl</title>
 
-    <!-- Google Fonts: Inter -->
+    <?php require __DIR__ . '/_theme-init.php'; ?>
+
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 
     <link rel="stylesheet" href="/css/app.css">
+    <link rel="stylesheet" href="/css/themes.css">
+    <link rel="stylesheet" href="/css/settings.css">
 </head>
 
 <body>
@@ -38,6 +56,7 @@ $libraryActive = $currentPath === '/' && !$favActive;
                 Enviar</a>
             <a href="/youtube" class="<?= $youtubeActive ? 'is-active' : '' ?>"><?= icon('download', 18) ?> YouTube</a>
             <a href="/ytmusic" class="<?= $ytmusicActive ? 'is-active' : '' ?>"><?= icon('video', 18) ?> YouTube Music</a>
+            <a href="/settings" class="<?= $settingsActive ? 'is-active' : '' ?>"><?= icon('settings', 18) ?> Configurações</a>
         </nav>
 
         <?php if ($genres): ?>
@@ -75,6 +94,7 @@ $libraryActive = $currentPath === '/' && !$favActive;
                 <input type="hidden" name="fav" value="1">
                 <?php endif; ?>
             </form>
+            <?php require __DIR__ . '/_theme-picker.php'; ?>
         </header>
 
         <main class="content">
@@ -240,6 +260,8 @@ $libraryActive = $currentPath === '/' && !$favActive;
 
     <script src="/js/app.js"></script>
     <script src="/js/player.js"></script>
+    <script src="/js/theme.js"></script>
+    <?php require __DIR__ . '/_floats.php'; ?>
 </body>
 
 </html>

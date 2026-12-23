@@ -13,6 +13,7 @@ abstract class Controller
         ob_start();
         require $base . '/Views/' . $template . '.php';
         $content = ob_get_clean();
+        $appSettings = (new \Wagner\ProjetoC\Models\Setting())->all();
         require $base . '/Views/layouts/app.php';
     }
 

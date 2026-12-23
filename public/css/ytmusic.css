@@ -261,6 +261,7 @@ body.ytm-body {
     gap: 8px;
     position: relative;
     flex: 1;
+    min-width: 0;
     max-width: 680px;
 }
 
