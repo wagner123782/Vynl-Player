@@ -1,0 +1,11 @@
+{
+  "appId": "com.vynl.mobile",
+  "appName": "Vynl",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "backgroundColor": "#f2efe7"
+  }
+}

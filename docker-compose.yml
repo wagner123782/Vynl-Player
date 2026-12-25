@@ -1,0 +1,19 @@
+services:
+  vynl:
+    build: .
+    container_name: vynl
+    ports:
+      - "${PORT:-8000}:8000"
+    volumes:
+      - .:/app
+    environment:
+      HOME: /tmp
+      PHP_CLI_SERVER_WORKERS: "4"
+    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@file_get_contents('http://127.0.0.1:8000/') === false ? 1 : 0);"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

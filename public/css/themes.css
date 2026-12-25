@@ -1889,7 +1889,7 @@ html[data-theme='coffee'] :is(.ytm-backdrop, .ytm-dialog::backdrop) {
     background: rgba(58, 36, 24, 0.45);
 }
 
-/* 9. MATRIX — verde terminal */
+/* 9. MATRIX — verde terminal (v2: chuva, glitch, CRT) */
 html[data-theme='matrix'] {
     color-scheme: dark;
     --font: 'JetBrains Mono', ui-monospace, monospace;
@@ -1910,22 +1910,105 @@ html[data-theme='matrix'] {
     --radius-sm: 0px;
     --radius-md: 2px;
     --ease-ink: cubic-bezier(0.2, 0.8, 0.2, 1);
+    --glow: 0 0 10px rgba(0, 255, 65, 0.55), 0 0 24px rgba(0, 255, 65, 0.25);
 }
+
+/* ---------- Fundo: grade + vórtice + chuva ---------- */
 html[data-theme='matrix'] body {
     background-color: #020604;
     background-image:
         linear-gradient(rgba(0, 255, 65, 0.04) 1px, transparent 1px),
         linear-gradient(90deg, rgba(0, 255, 65, 0.04) 1px, transparent 1px),
-        radial-gradient(800px 500px at 50% -100px, rgba(0, 255, 65, 0.1), transparent 62%);
+        radial-gradient(800px 500px at 50% -100px, rgba(0, 255, 65, 0.12), transparent 62%),
+        radial-gradient(600px 400px at 100% 100%, rgba(0, 255, 65, 0.06), transparent 60%);
     background-size:
         32px 32px,
         32px 32px,
+        auto,
         auto;
     background-attachment: fixed;
+    overflow-x: hidden;
 }
+
+/* Chuva de glifos Matrix — camada textual fixa, sem JS */
+html[data-theme='matrix'] body::after {
+    content: 'ﾊﾐﾋｰｳｼﾅﾓﾆｵﾗｸﾔﾊﾐﾋｰｳｼﾅﾓﾆｵﾗｸﾔ 01 01 101 0101 10 01 101 0101 10 01 101 0101 10';
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    white-space: pre-wrap;
+    word-break: break-all;
+    font-family: var(--font);
+    font-size: 14px;
+    line-height: 1.15;
+    letter-spacing: 2px;
+    color: rgba(0, 255, 65, 0.1);
+    text-shadow: 0 0 8px rgba(0, 255, 65, 0.35);
+    mix-blend-mode: screen;
+    -webkit-mask-image: linear-gradient(
+        180deg,
+        transparent 0%,
+        #000 18%,
+        #000 72%,
+        transparent 100%
+    );
+    mask-image: linear-gradient(180deg, transparent 0%, #000 18%, #000 72%, transparent 100%);
+    animation: matrix-rain 14s linear infinite;
+}
+@keyframes matrix-rain {
+    from {
+        background-position: 0 0;
+        transform: translateY(-2%);
+    }
+    to {
+        transform: translateY(2%);
+    }
+}
+
+/* Scanlines + flicker CRT */
 html[data-theme='matrix'] body::before {
-    display: none;
+    display: block;
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    pointer-events: none;
+    background:
+        repeating-linear-gradient(
+            0deg,
+            rgba(0, 0, 0, 0.18) 0px,
+            rgba(0, 0, 0, 0.18) 1px,
+            transparent 1px,
+            transparent 3px
+        ),
+        radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.45) 100%);
+    opacity: 0.55;
+    animation: crt-flicker 4.5s steps(60) infinite;
 }
+@keyframes crt-flicker {
+    0%,
+    100% {
+        opacity: 0.55;
+    }
+    48% {
+        opacity: 0.55;
+    }
+    49% {
+        opacity: 0.42;
+    }
+    50% {
+        opacity: 0.58;
+    }
+    51% {
+        opacity: 0.5;
+    }
+    52% {
+        opacity: 0.55;
+    }
+}
+
+/* ---------- Painéis ---------- */
 html[data-theme='matrix']
     :is(
         .sidebar,
@@ -1940,18 +2023,22 @@ html[data-theme='matrix']
     ) {
     background-color: #040a05;
     background-image: linear-gradient(180deg, rgba(8, 18, 10, 0.96) 0%, rgba(3, 8, 4, 0.96) 100%);
+    backdrop-filter: blur(2px);
 }
 html[data-theme='matrix'] :is(.sidebar, .ytm-sidebar) {
     border-right-color: rgba(0, 255, 65, 0.35);
-    box-shadow: 2px 0 20px rgba(0, 255, 65, 0.1);
+    box-shadow: 2px 0 24px rgba(0, 255, 65, 0.12);
 }
 html[data-theme='matrix'] :is(.topbar, .ytm-topbar) {
     border-bottom-color: rgba(0, 255, 65, 0.3);
+    box-shadow: 0 1px 18px rgba(0, 255, 65, 0.08);
 }
 html[data-theme='matrix'] :is(.player, .ytm-player) {
     border-top-color: rgba(0, 255, 65, 0.55);
-    box-shadow: 0 -2px 20px rgba(0, 255, 65, 0.14);
+    box-shadow: 0 -2px 26px rgba(0, 255, 65, 0.16);
 }
+
+/* ---------- Navegação ---------- */
 html[data-theme='matrix'] .nav a::before {
     display: none;
 }
@@ -1963,6 +2050,20 @@ html[data-theme='matrix'] .nav a[aria-current='page'] {
         inset 0 0 0 1px rgba(0, 255, 65, 0.45),
         0 0 14px rgba(0, 255, 65, 0.14);
     text-shadow: 0 0 8px rgba(0, 255, 65, 0.6);
+    animation: nav-pulse 2.4s ease-in-out infinite;
+}
+@keyframes nav-pulse {
+    0%,
+    100% {
+        box-shadow:
+            inset 0 0 0 1px rgba(0, 255, 65, 0.45),
+            0 0 14px rgba(0, 255, 65, 0.14);
+    }
+    50% {
+        box-shadow:
+            inset 0 0 0 1px rgba(0, 255, 65, 0.65),
+            0 0 22px rgba(0, 255, 65, 0.28);
+    }
 }
 html[data-theme='matrix'] :is(.ytm-nav a, .ytm-side-list a).is-active {
     color: var(--accent);
@@ -1978,7 +2079,11 @@ html[data-theme='matrix'] .genre-nav a[aria-current='page'] .dot {
     background: var(--accent);
     box-shadow: 0 0 6px var(--accent);
 }
+
+/* ---------- Botões com sweep de luz ---------- */
 html[data-theme='matrix'] :is(.btn, .player-btn, .ytm-play-btn) {
+    position: relative;
+    overflow: hidden;
     border-color: var(--accent);
     background: linear-gradient(180deg, #33ff66 0%, #00e63a 52%, #00b82e 100%);
     color: var(--accent-ink);
@@ -1986,12 +2091,37 @@ html[data-theme='matrix'] :is(.btn, .player-btn, .ytm-play-btn) {
         0 0 14px rgba(0, 255, 65, 0.3),
         inset 0 0 0 1px rgba(255, 255, 255, 0.2);
     text-shadow: none;
+    transition:
+        box-shadow 0.2s var(--ease-ink),
+        filter 0.2s var(--ease-ink),
+        transform 0.15s var(--ease-ink);
+}
+html[data-theme='matrix'] :is(.btn, .player-btn, .ytm-play-btn)::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+        115deg,
+        transparent 30%,
+        rgba(255, 255, 255, 0.65) 50%,
+        transparent 70%
+    );
+    transform: translateX(-120%);
+    transition: transform 0.55s var(--ease-ink);
+    pointer-events: none;
 }
 html[data-theme='matrix'] :is(.btn, .player-btn, .ytm-play-btn):hover {
     filter: brightness(1.1);
+    transform: translateY(-1px);
     box-shadow:
-        0 0 24px rgba(0, 255, 65, 0.55),
-        inset 0 0 0 1px rgba(255, 255, 255, 0.3);
+        0 0 26px rgba(0, 255, 65, 0.6),
+        inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
+html[data-theme='matrix'] :is(.btn, .player-btn, .ytm-play-btn):hover::after {
+    transform: translateX(120%);
+}
+html[data-theme='matrix'] :is(.btn, .player-btn, .ytm-play-btn):active {
+    transform: translateY(0) scale(0.98);
 }
 html[data-theme='matrix'] .btn-ghost {
     border-color: rgba(0, 255, 65, 0.5);
@@ -2003,8 +2133,11 @@ html[data-theme='matrix'] .btn-ghost:hover {
     background: rgba(0, 255, 65, 0.12);
     box-shadow: 0 0 12px rgba(0, 255, 65, 0.22);
 }
+
+/* ---------- Inputs com cursor piscante ---------- */
 html[data-theme='matrix'] :is(.search input, .ytm-search input, .input) {
     background: rgba(2, 6, 4, 0.85);
+    caret-color: var(--accent);
 }
 html[data-theme='matrix'] :is(.search input:focus, .ytm-search input:focus, .input:focus) {
     border-color: var(--accent);
@@ -2019,6 +2152,8 @@ html[data-theme='matrix'] ::selection {
     background: var(--accent);
     color: #020604;
 }
+
+/* ---------- Sliders ---------- */
 html[data-theme='matrix'] :is(#progress, #progress-full, #ytm-progress) {
     --slider-color: var(--accent);
 }
@@ -2028,13 +2163,64 @@ html[data-theme='matrix'] :is(#volume, #volume-full, #ytm-volume) {
 html[data-theme='matrix'] .slider::-webkit-slider-thumb {
     background: var(--accent);
     border-radius: 50%;
-    box-shadow: 0 0 10px var(--accent);
+    box-shadow:
+        0 0 10px var(--accent),
+        0 0 0 0 rgba(0, 255, 65, 0.6);
+    animation: thumb-pulse 2s ease-out infinite;
 }
 html[data-theme='matrix'] .slider::-moz-range-thumb {
     background: var(--accent);
     border-radius: 50%;
     box-shadow: 0 0 10px var(--accent);
+    animation: thumb-pulse 2s ease-out infinite;
 }
+@keyframes thumb-pulse {
+    0% {
+        box-shadow:
+            0 0 10px var(--accent),
+            0 0 0 0 rgba(0, 255, 65, 0.55);
+    }
+    70% {
+        box-shadow:
+            0 0 10px var(--accent),
+            0 0 0 8px rgba(0, 255, 65, 0);
+    }
+    100% {
+        box-shadow:
+            0 0 10px var(--accent),
+            0 0 0 0 rgba(0, 255, 65, 0);
+    }
+}
+
+/* ---------- Cards: borda que acende + brilho de fenda ---------- */
+html[data-theme='matrix'] :is(.card, .ytm-card, .track-card, .playlist-card, .album-card) {
+    position: relative;
+    transition:
+        transform 0.2s var(--ease-ink),
+        box-shadow 0.25s var(--ease-ink);
+}
+html[data-theme='matrix'] :is(.card, .ytm-card, .track-card, .playlist-card, .album-card)::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: linear-gradient(180deg, rgba(0, 255, 65, 0.18), transparent 55%);
+    opacity: 0;
+    transition: opacity 0.25s var(--ease-ink);
+}
+html[data-theme='matrix'] :is(.card, .ytm-card, .track-card, .playlist-card, .album-card):hover {
+    transform: translateY(-2px);
+    box-shadow:
+        0 0 0 1px rgba(0, 255, 65, 0.55),
+        0 0 28px rgba(0, 255, 65, 0.18);
+}
+html[data-theme='matrix']
+    :is(.card, .ytm-card, .track-card, .playlist-card, .album-card):hover::after {
+    opacity: 1;
+}
+
+/* ---------- Capas: tint + brilho no hover ---------- */
 html[data-theme='matrix']
     :is(
         .track-cover,
@@ -2050,15 +2236,91 @@ html[data-theme='matrix']
         .ytm-player-art img
     ) {
     filter: saturate(0.7) contrast(1.1) hue-rotate(80deg) !important;
+    transition:
+        filter 0.25s var(--ease-ink),
+        box-shadow 0.25s var(--ease-ink);
 }
+html[data-theme='matrix']
+    :is(.track-cover, .ytm-track-cover, .yt-thumb, .ytm-player-art img):hover {
+    filter: saturate(1.2) contrast(1.15) hue-rotate(70deg)
+        drop-shadow(0 0 12px rgba(0, 255, 65, 0.45)) !important;
+}
+
+/* ---------- Glitch no título/logo ao passar o mouse ---------- */
+html[data-theme='matrix'] :is(h1, .brand, .logo, .ytm-topbar-title) {
+    text-shadow: 0 0 8px rgba(0, 255, 65, 0.35);
+}
+html[data-theme='matrix'] :is(h1, .brand, .logo, .ytm-topbar-title):hover {
+    animation: glitch 0.35s steps(2, end) infinite;
+}
+@keyframes glitch {
+    0%,
+    100% {
+        text-shadow:
+            0 0 8px rgba(0, 255, 65, 0.35),
+            1px 0 0 rgba(0, 255, 255, 0.6),
+            -1px 0 0 rgba(255, 0, 128, 0.6);
+    }
+    25% {
+        text-shadow:
+            0 0 12px rgba(0, 255, 65, 0.6),
+            -2px 0 0 rgba(0, 255, 255, 0.7),
+            2px 0 0 rgba(255, 0, 128, 0.7);
+    }
+    50% {
+        text-shadow:
+            0 0 10px rgba(0, 255, 65, 0.5),
+            1px 1px 0 rgba(0, 255, 255, 0.5),
+            -1px -1px 0 rgba(255, 0, 128, 0.5);
+    }
+    75% {
+        text-shadow:
+            0 0 14px rgba(0, 255, 65, 0.7),
+            -1px 0 0 rgba(0, 255, 255, 0.8),
+            1px 0 0 rgba(255, 0, 128, 0.8);
+    }
+}
+
+/* ---------- Badge / backdrop / dialog ---------- */
 html[data-theme='matrix'] .ytm-topbar-badge {
     border-color: rgba(0, 255, 65, 0.4);
     color: var(--accent);
+    box-shadow: 0 0 10px rgba(0, 255, 65, 0.25);
 }
 html[data-theme='matrix'] :is(.ytm-backdrop, .ytm-dialog::backdrop) {
     background: rgba(0, 8, 2, 0.78);
+    backdrop-filter: blur(3px);
 }
 
+/* ---------- Scrollbar verde ---------- */
+html[data-theme='matrix'] ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+}
+html[data-theme='matrix'] ::-webkit-scrollbar-track {
+    background: #040a05;
+}
+html[data-theme='matrix'] ::-webkit-scrollbar-thumb {
+    background: linear-gradient(180deg, #00ff41, #007a1f);
+    border: 2px solid #040a05;
+    border-radius: 0;
+    box-shadow: 0 0 8px rgba(0, 255, 65, 0.5);
+}
+html[data-theme='matrix'] ::-webkit-scrollbar-thumb:hover {
+    background: linear-gradient(180deg, #66ff88, #00b82e);
+}
+
+/* ---------- Acessibilidade: desliga animações ---------- */
+@media (prefers-reduced-motion: reduce) {
+    html[data-theme='matrix'] body::after,
+    html[data-theme='matrix'] body::before,
+    html[data-theme='matrix'] .nav a.is-active,
+    html[data-theme='matrix'] .slider::-webkit-slider-thumb,
+    html[data-theme='matrix'] .slider::-moz-range-thumb,
+    html[data-theme='matrix'] :is(h1, .brand, .logo, .ytm-topbar-title):hover {
+        animation: none !important;
+    }
+}
 /* 10. LAVENDER — lavanda/roxo suave */
 html[data-theme='lavender'] {
     color-scheme: light;

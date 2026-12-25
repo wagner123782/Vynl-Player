@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="default">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Vynl — sua música</title>
+  <meta name="description" content="Player de música pessoal e offline. Importe seus áudios, monte playlists e ouça do seu jeito.">
+  <meta name="theme-color" content="#f2efe7">
+  <meta name="color-scheme" content="light dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Vynl">
+  <meta name="mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="./css/themes.css">
+  <link rel="stylesheet" href="./css/app.css">
+</head>
+<body>
+  <div id="app" class="app">
+    <header id="topbar" class="topbar"></header>
+    <main id="view" class="view" tabindex="-1"></main>
+    <div id="mini-player" class="mini-player" hidden></div>
+    <nav id="bottom-nav" class="bottom-nav" aria-label="Navegação principal"></nav>
+    <section id="player-sheet" class="player-sheet" aria-hidden="true" aria-label="Tocando agora"></section>
+  </div>
+  <div id="dialogs-root"></div>
+  <input id="file-input" type="file" accept="audio/*,.mp3,.m4a,.aac,.flac,.wav,.ogg,.oga,.opus,.webm" multiple hidden>
+  <div id="drop-overlay" class="drop-overlay" aria-hidden="true">
+    <strong>Solte para adicionar à biblioteca</strong>
+    <span>MP3, M4A, FLAC, WAV, OGG, Opus</span>
+  </div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="./js/vendor/music-metadata.js"></script>
+  <script src="./js/vendor/capacitor.js"></script>
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
