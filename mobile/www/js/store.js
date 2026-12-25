@@ -27,6 +27,7 @@ export function emit(event, detail) {
 function defaultSettings() {
   return {
     theme: 'default',
+    bgImage: false,
     sort: 'recent',
     autoRadio: false,
     firstRun: true,

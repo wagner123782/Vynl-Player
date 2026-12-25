@@ -501,7 +501,7 @@ html[data-theme='cyberpunk'] .app {
         radial-gradient(circle at -4% 96%, rgba(0, 240, 255, 0.2), transparent 46%);
 }
 
-html[data-theme='cyberpunk'] .brand-mark,
+html[data-theme='cyberpunk'] .brand-logo,
 html[data-theme='cyberpunk'] .now-play {
     box-shadow: 0 0 20px rgba(0, 240, 255, 0.45);
 }
@@ -518,7 +518,7 @@ html[data-theme='neon-noir'] .app {
 }
 
 html[data-theme='neon-noir'] .now-play,
-html[data-theme='neon-noir'] .brand-mark {
+html[data-theme='neon-noir'] .brand-logo {
     box-shadow: 0 0 22px rgba(255, 61, 142, 0.4);
 }
 

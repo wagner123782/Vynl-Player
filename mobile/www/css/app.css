@@ -135,6 +135,21 @@ html:not([data-theme]) .app {
   background-blend-mode: multiply;
 }
 
+html.has-custom-bg-image .app {
+  background-color: var(--bg);
+  background-image:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--bg) 70%, transparent) 0%,
+      color-mix(in srgb, var(--bg) 82%, transparent) 100%
+    ),
+    var(--custom-bg-image) !important;
+  background-size: cover !important;
+  background-position: center !important;
+  background-repeat: no-repeat !important;
+  background-blend-mode: normal !important;
+}
+
 .topbar {
   flex: none;
   z-index: 20;
@@ -187,16 +202,14 @@ html:not([data-theme]) .app {
   min-width: 0;
 }
 
-.brand-mark {
-  width: 36px;
-  height: 36px;
+.brand-logo {
+  width: 42px;
+  height: 42px;
   flex: none;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  background: var(--accent);
-  color: var(--accent-ink);
-  box-shadow: 0 4px 12px color-mix(in srgb, var(--accent) 28%, transparent);
+  display: block;
+  border-radius: 10px;
+  object-fit: contain;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
 }
 
 .brand-name {
@@ -1600,6 +1613,71 @@ html:not([data-theme]) .app {
 .theme-check svg {
   width: 16px;
   height: 16px;
+}
+
+.bg-image-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 13px 14px;
+}
+
+.bg-image-preview {
+  width: 84px;
+  height: 84px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: calc(var(--radius-md) + 2px);
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--accent) 14%, transparent), transparent 65%),
+    var(--bg-active);
+  color: var(--text-3);
+}
+
+.bg-image-preview.has-image {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+}
+
+.bg-image-preview svg {
+  width: 28px;
+  height: 28px;
+}
+
+.bg-image-preview img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+
+.bg-image-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.bg-image-info .setting-row-desc {
+  margin-top: 0;
+}
+
+.bg-image-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 7px;
+}
+
+.bg-image-actions .btn {
+  min-height: 36px;
+  padding: 7px 12px;
+  font-size: 0.76rem;
 }
 
 .stat-grid {

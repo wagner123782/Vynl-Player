@@ -10,9 +10,9 @@ Tudo fica no aparelho: os arquivos de áudio e as capas são guardados em Indexe
 - Biblioteca com busca, filtro por gênero e ordenação, além de edição de metadados e capa.
 - Playlists (criar, renomear, excluir, adicionar/remover faixas), curtidas e histórico de reprodução.
 - Player completo com seek, fila, modo aleatório, repetição, volume, timer de sono e rádio automática opcional.
-- 23 temas visuais (Padrão, Anos 2000, Cyberpunk, Matrix, Neon Noir, Vaporwave, entre outros).
+- 23 temas visuais (Padrão, Anos 2000, Cyberpunk, Matrix, Neon Noir, Vaporwave, entre outros), com opção de imagem de fundo personalizada em Ajustes → Aparência (escolher uma foto do aparelho e remover quando quiser).
 - PWA instalável com funcionamento offline (service worker) e suporte a Media Session no Android (notificação e controles na tela de bloqueio).
-- Integração Android: botão físico de voltar, barras do sistema acompanhando o tema claro/escuro e splash/ícone próprios.
+- Integração Android: botão físico de voltar, barras do sistema acompanhando o tema claro/escuro, logo do app no topo e splash/ícone próprios.
 
 ## Estrutura
 

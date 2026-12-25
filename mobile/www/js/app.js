@@ -10,8 +10,17 @@ import {
   isAudioFile,
   makeId,
   normalizeCover,
+  normalizeBackgroundImage,
 } from './media.js';
-import { putAudio, putCover, deleteCover, storageEstimate } from './db.js';
+import {
+  putAudio,
+  putCover,
+  deleteCover,
+  putBackground,
+  getBackground,
+  deleteBackground,
+  storageEstimate,
+} from './db.js';
 import { icon } from './icons.js';
 import {
   fmtTime,
@@ -54,6 +63,7 @@ const state = {
   importSummary: null,
   edit: { trackId: null, coverBlob: null, removeCover: false, previewUrl: null },
   installPrompt: null,
+  bgImageUrl: '',
 };
 
 const scrollPositions = new Map();
@@ -92,11 +102,11 @@ function loadThemeFont(theme) {
   link.href = href;
 }
 
-function syncNativeSystemBars(theme) {
+function syncNativeSystemBars(dark) {
   const Native = window.VynlNative;
   if (!Native?.Capacitor?.isNativePlatform?.() || !Native.SystemBars) return;
   try {
-    Native.SystemBars.setStyle({ style: theme.dark ? 'DARK' : 'LIGHT' })?.catch?.(() => {});
+    Native.SystemBars.setStyle({ style: dark ? 'DARK' : 'LIGHT' })?.catch?.(() => {});
   } catch {
     /* ignora */
   }
@@ -105,11 +115,103 @@ function syncNativeSystemBars(theme) {
 function applyTheme(key) {
   const theme = getTheme(key);
   document.documentElement.dataset.theme = theme.key;
+  loadThemeFont(theme);
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute('content', theme.swatch[0]);
-  loadThemeFont(theme);
-  syncNativeSystemBars(theme);
+  syncNativeSystemBars(theme.dark);
   return theme;
+}
+
+function clearBackgroundImage() {
+  if (state.bgImageUrl) {
+    URL.revokeObjectURL(state.bgImageUrl);
+    state.bgImageUrl = '';
+  }
+  const root = document.documentElement;
+  root.classList.remove('has-custom-bg-image');
+  root.style.removeProperty('--custom-bg-image');
+}
+
+function applyBackgroundBlob(blob) {
+  if (!blob) {
+    clearBackgroundImage();
+    return;
+  }
+  if (state.bgImageUrl) URL.revokeObjectURL(state.bgImageUrl);
+  state.bgImageUrl = URL.createObjectURL(blob);
+  const root = document.documentElement;
+  root.classList.add('has-custom-bg-image');
+  root.style.setProperty('--custom-bg-image', `url("${state.bgImageUrl}")`);
+}
+
+async function restoreBackgroundImage() {
+  let changed = false;
+  try {
+    const blob = await getBackground();
+    if (blob) {
+      applyBackgroundBlob(blob);
+      if (!store.getSettings().bgImage) {
+        store.updateSettings({ bgImage: true });
+        changed = true;
+      }
+      if (state.route.name === 'settings') refreshCurrentView({ preserveScroll: true });
+      return;
+    }
+  } catch (error) {
+    console.error('Falha ao carregar imagem de fundo', error);
+  }
+  clearBackgroundImage();
+  if (store.getSettings().bgImage) {
+    store.updateSettings({ bgImage: false });
+    changed = true;
+  }
+  if (changed && state.route.name === 'settings') refreshCurrentView({ preserveScroll: true });
+}
+
+async function pickBackgroundImage(file) {
+  if (!file) return;
+  const isImage =
+    file.type.startsWith('image/') ||
+    (!file.type && /\.(jpe?g|png|webp|gif|bmp|avif|heic|heif)$/i.test(file.name || ''));
+  if (!isImage) {
+    toast('Escolha um arquivo de imagem.', { type: 'error' });
+    return;
+  }
+  if (file.size > 30 * 1024 * 1024) {
+    toast('Imagem muito grande (máximo 30 MB).', { type: 'error' });
+    return;
+  }
+  try {
+    const normalized = await normalizeBackgroundImage(file);
+    if (!normalized) {
+      toast('Não foi possível usar essa imagem como fundo.', { type: 'error' });
+      return;
+    }
+    await putBackground(normalized);
+    applyBackgroundBlob(normalized);
+    store.updateSettings({ bgImage: true });
+    vibrate(8);
+    toast('Imagem de fundo aplicada.');
+    if (state.route.name === 'settings') refreshCurrentView({ preserveScroll: true });
+  } catch (error) {
+    console.error('Falha ao salvar imagem de fundo', error);
+    toast('Falha ao salvar a imagem de fundo.', { type: 'error' });
+  }
+}
+
+async function removeBackgroundImage() {
+  try {
+    await deleteBackground();
+  } catch (error) {
+    console.error('Falha ao remover imagem de fundo', error);
+    toast('Falha ao remover a imagem de fundo.', { type: 'error' });
+    return;
+  }
+  clearBackgroundImage();
+  store.updateSettings({ bgImage: false });
+  vibrate(8);
+  toast('Imagem de fundo removida.');
+  if (state.route.name === 'settings') refreshCurrentView({ preserveScroll: true });
 }
 
 function selectTheme(key) {
@@ -237,7 +339,7 @@ function renderTopbar(route) {
   if (route.name === 'home') {
     html = `
       <a class="brand" href="#/home" aria-label="Vynl — Início">
-        <span class="brand-mark">${icon('vinyl', 20)}</span>
+        <img class="brand-logo" src="./icons/icon-192.png" alt="" width="42" height="42">
         <span class="brand-name">Vynl</span>
         <span class="brand-badge">Mobile</span>
       </a>
@@ -666,6 +768,10 @@ function renderSettingsView() {
   const settings = store.getSettings();
   const stats = store.stats();
   const ps = player.getState();
+  const hasBgImage = Boolean(settings.bgImage && state.bgImageUrl);
+  const bgImagePreview = hasBgImage
+    ? `<img src="${esc(state.bgImageUrl)}" alt="Prévia da imagem de fundo">`
+    : icon('image', 28);
   const themeGroups = THEME_GROUPS.map(
     (group) => `<div class="theme-group">
       <p class="eyebrow">${esc(group.name)}</p>
@@ -700,6 +806,17 @@ function renderSettingsView() {
 
   return `<section class="settings-section">
     <h2>Aparência</h2>
+    <div class="bg-image-card panel">
+      <div class="bg-image-preview ${hasBgImage ? 'has-image' : ''}">${bgImagePreview}</div>
+      <div class="bg-image-info">
+        <span class="setting-row-title">Imagem de fundo</span>
+        <span class="setting-row-desc">${hasBgImage ? 'Sua foto aparece atrás das telas, com uma camada do tema para manter a leitura confortável.' : 'Escolha uma foto do aparelho para personalizar o fundo das telas.'}</span>
+        <div class="bg-image-actions">
+          <button class="btn btn-primary btn-sm" type="button" data-action="pick-bg-image">${icon('image', 16)}<span>${hasBgImage ? 'Trocar foto' : 'Escolher foto'}</span></button>
+          ${hasBgImage ? `<button class="btn btn-ghost btn-sm" type="button" data-action="remove-bg-image">Remover</button>` : ''}
+        </div>
+      </div>
+    </div>
     ${themeGroups}
   </section>
   <section class="settings-section">
@@ -2107,6 +2224,17 @@ function handleClick(event) {
       case 'select-theme':
         if (actionEl.dataset.themeKey) selectTheme(actionEl.dataset.themeKey);
         break;
+      case 'pick-bg-image': {
+        const input = $('bg-image-input');
+        if (input) {
+          input.value = '';
+          input.click();
+        }
+        break;
+      }
+      case 'remove-bg-image':
+        removeBackgroundImage();
+        break;
       case 'clear-history':
         confirmClearHistory();
         break;
@@ -2177,6 +2305,10 @@ function handleChange(event) {
     store.updateSettings({ autoRadio: checked });
     vibrate(8);
     toast(checked ? 'Rádio automática ligada.' : 'Rádio automática desligada.');
+  } else if (target.id === 'bg-image-input') {
+    const file = target.files?.[0];
+    target.value = '';
+    if (file) pickBackgroundImage(file);
   } else if (target.id === 'edit-cover-input') {
     const file = target.files?.[0];
     if (!file) return;
@@ -2452,6 +2584,7 @@ async function init() {
   subscribePlayer();
   renderRoute();
   updateNowPlayingUI();
+  restoreBackgroundImage();
   try {
     await player.restore();
   } catch (error) {

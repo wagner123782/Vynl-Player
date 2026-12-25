@@ -1,6 +1,8 @@
 const DB_NAME = 'vynl-mobile';
-const DB_VERSION = 1;
-const STORES = ['audio', 'covers'];
+const DB_VERSION = 2;
+const LIBRARY_STORES = ['audio', 'covers'];
+const STORES = [...LIBRARY_STORES, 'backgrounds'];
+const BACKGROUND_KEY = 'app';
 
 let dbPromise = null;
 
@@ -63,8 +65,20 @@ export function deleteCover(id) {
   return run('covers', 'readwrite', (store) => store.delete(id));
 }
 
+export function putBackground(blob) {
+  return run('backgrounds', 'readwrite', (store) => store.put(blob, BACKGROUND_KEY));
+}
+
+export function getBackground() {
+  return run('backgrounds', 'readonly', (store) => store.get(BACKGROUND_KEY));
+}
+
+export function deleteBackground() {
+  return run('backgrounds', 'readwrite', (store) => store.delete(BACKGROUND_KEY));
+}
+
 export function clearLibraryData() {
-  return Promise.all(STORES.map((name) => run(name, 'readwrite', (store) => store.clear())));
+  return Promise.all(LIBRARY_STORES.map((name) => run(name, 'readwrite', (store) => store.clear())));
 }
 
 export async function storageEstimate() {

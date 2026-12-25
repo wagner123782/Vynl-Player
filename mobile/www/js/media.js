@@ -69,6 +69,48 @@ export function normalizeCover(blob) {
   });
 }
 
+export function normalizeBackgroundImage(blob) {
+  if (!blob || !(blob instanceof Blob)) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const finish = (value) => resolve(value);
+    const objectUrl = URL.createObjectURL(blob);
+    const image = new Image();
+    image.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      const width = image.naturalWidth || image.width;
+      const height = image.naturalHeight || image.height;
+      if (!width || !height) {
+        finish(null);
+        return;
+      }
+      const maxSide = 1920;
+      const scale = Math.min(1, maxSide / Math.max(width, height));
+      const alreadyGood = /^image\/(jpeg|webp)$/i.test(blob.type) && scale === 1 && blob.size <= 2.5 * 1024 * 1024;
+      if (alreadyGood) {
+        finish(blob);
+        return;
+      }
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(width * scale));
+        canvas.height = Math.max(1, Math.round(height * scale));
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob((result) => finish(result || null), 'image/jpeg', 0.86);
+      } catch {
+        finish(null);
+      }
+    };
+    image.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      finish(null);
+    };
+    image.src = objectUrl;
+  });
+}
+
 function probeDuration(blob) {
   return new Promise((resolve) => {
     let settled = false;
