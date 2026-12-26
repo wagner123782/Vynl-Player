@@ -11,10 +11,16 @@ export function makeId() {
   return `t-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+const AUDIO_NAME_PATTERN = /\.(mp3|wav|ogg|oga|m4a|mp4|m4b|aac|flac|opus|webm|weba|aiff?|wma|mp1|mp2|mka)$/i;
+
 export function isAudioFile(file) {
   if (!file) return false;
   if (file.type && file.type.startsWith('audio/')) return true;
-  return /\.(mp3|wav|ogg|oga|m4a|mp4|aac|flac|opus|webm|aiff?)$/i.test(file.name || '');
+  return AUDIO_NAME_PATTERN.test(file.name || '');
+}
+
+export function isAudioName(name) {
+  return AUDIO_NAME_PATTERN.test(String(name || ''));
 }
 
 export function titleFromFilename(name) {
@@ -145,6 +151,8 @@ export async function parseAudioFile(file) {
     album: '',
     genre: '',
     duration: 0,
+    year: 0,
+    trackNumber: 0,
     coverBlob: null,
     parsed: false,
   };
@@ -166,7 +174,9 @@ export async function parseAudioFile(file) {
   const common = meta.common || {};
   const format = meta.format || {};
   let genre = '';
-  if (Array.isArray(common.genre) && common.genre.length) {
+  if (Array.isArray(common.genres) && common.genres.length) {
+    genre = common.genres.filter(Boolean).join(', ');
+  } else if (Array.isArray(common.genre) && common.genre.length) {
     genre = common.genre.filter(Boolean).join(', ');
   } else if (typeof common.genre === 'string') {
     genre = common.genre;
@@ -177,6 +187,13 @@ export async function parseAudioFile(file) {
     duration = Math.round(format.duration);
   }
   if (!duration) duration = await probeDuration(file);
+
+  let year = Number(common.year) || 0;
+  if (!year && typeof common.date === 'string') {
+    const match = common.date.match(/(\d{4})/);
+    if (match) year = Number(match[1]);
+  }
+  const trackNumber = Number(common.trackNumber) || 0;
 
   let coverBlob = null;
   const picture = Array.isArray(common.picture) && common.picture.length ? common.picture[0] : null;
@@ -197,6 +214,8 @@ export async function parseAudioFile(file) {
     album: cleanText(common.album, 200),
     genre: cleanText(genre, 120),
     duration,
+    year: year > 1800 && year < 2200 ? year : 0,
+    trackNumber: trackNumber > 0 && trackNumber < 500 ? trackNumber : 0,
     coverBlob,
     parsed: true,
   };

@@ -32,28 +32,45 @@ import {
   askName,
   formatBytes,
   vibrate,
+  normalizeText,
 } from './utils.js';
 import { THEME_GROUPS, getTheme } from './themes.js';
+import * as library from './library.js';
+import * as sources from './sources.js';
 
 const SORT_OPTIONS = [
   { key: 'recent', label: 'Mais recentes' },
-  { key: 'title', label: 'Título (A–Z)' },
+  { key: 'title', label: 'Nome (A–Z)' },
   { key: 'artist', label: 'Artista (A–Z)' },
+  { key: 'album', label: 'Álbum (A–Z)' },
   { key: 'duration', label: 'Duração' },
+  { key: 'added', label: 'Adicionadas recentemente' },
   { key: 'oldest', label: 'Adicionadas primeiro' },
+];
+
+const LIBRARY_CATEGORIES = [
+  { key: 'all', label: 'Todas as músicas' },
+  { key: 'artists', label: 'Artistas' },
+  { key: 'albums', label: 'Álbuns' },
+  { key: 'genres', label: 'Gêneros' },
+  { key: 'folders', label: 'Pastas' },
+  { key: 'favorites', label: 'Favoritas' },
+  { key: 'recent', label: 'Adicionadas recentemente' },
+  { key: 'played', label: 'Mais reproduzidas' },
 ];
 
 const NAV_ITEMS = [
   ['home', 'Início', 'home'],
   ['library', 'Biblioteca', 'disc'],
   ['playlists', 'Playlists', 'list'],
+  ['import', 'Importar', 'download'],
   ['favorites', 'Curtidas', 'heart'],
   ['settings', 'Ajustes', 'settings'],
 ];
 
 const state = {
   route: { name: 'home', playlistId: null },
-  library: { q: '', genre: '' },
+  library: { q: '', genre: '', cat: 'all' },
   isSeeking: false,
   playerOpen: false,
   actions: new Map(),
@@ -61,9 +78,24 @@ const state = {
   pendingCoverEdit: null,
   importRunning: false,
   importSummary: null,
+  scanRunning: false,
   edit: { trackId: null, coverBlob: null, removeCover: false, previewUrl: null },
   installPrompt: null,
   bgImageUrl: '',
+  importUI: {
+    ytQuery: '',
+    ytResults: null,
+    ytError: '',
+    ytLoading: false,
+    iaQuery: '',
+    iaResults: null,
+    iaError: '',
+    iaLoading: false,
+    expanded: '',
+    itemInfo: null,
+    itemLoading: '',
+    downloading: '',
+  },
 };
 
 const scrollPositions = new Map();
@@ -289,7 +321,22 @@ function parseHash() {
   if (parts[0] === 'playlist' && parts[1]) {
     return { name: 'playlist', playlistId: decodeURIComponent(parts[1]) };
   }
-  if (['library', 'playlists', 'favorites', 'settings'].includes(parts[0])) {
+  if (parts[0] === 'artist' && parts[1]) {
+    return { name: 'artist', artistName: decodeURIComponent(parts[1]) };
+  }
+  if (parts[0] === 'album' && parts[1]) {
+    return { name: 'album', albumKey: decodeURIComponent(parts[1]) };
+  }
+  if (parts[0] === 'folder' && parts[1]) {
+    const encoded = decodeURIComponent(parts[1]);
+    const splitAt = encoded.indexOf('::');
+    return {
+      name: 'folder',
+      folderId: splitAt >= 0 ? encoded.slice(0, splitAt) : encoded,
+      folderPath: splitAt >= 0 ? encoded.slice(splitAt + 2) : '',
+    };
+  }
+  if (['library', 'playlists', 'import', 'favorites', 'settings'].includes(parts[0])) {
     return { name: parts[0] };
   }
   return { name: 'home' };
@@ -297,7 +344,11 @@ function parseHash() {
 
 function routeKey(route) {
   if (!route) return '';
-  return route.name === 'playlist' ? `playlist:${route.playlistId}` : route.name;
+  if (route.name === 'playlist') return `playlist:${route.playlistId}`;
+  if (route.name === 'artist') return `artist:${route.artistName}`;
+  if (route.name === 'album') return `album:${route.albumKey}`;
+  if (route.name === 'folder') return `folder:${route.folderId}::${route.folderPath}`;
+  return route.name;
 }
 
 function navigate(path, options = {}) {
@@ -323,10 +374,12 @@ function mountNav() {
 }
 
 function updateNav(route) {
+  const libraryRelated = ['artist', 'album', 'folder'].includes(route.name);
   document.querySelectorAll('#bottom-nav .nav-item').forEach((item) => {
     const active =
       item.dataset.nav === route.name ||
-      (route.name === 'playlist' && item.dataset.nav === 'playlists');
+      (route.name === 'playlist' && item.dataset.nav === 'playlists') ||
+      (libraryRelated && item.dataset.nav === 'library');
     item.classList.toggle('is-active', active);
     if (active) item.setAttribute('aria-current', 'page');
     else item.removeAttribute('aria-current');
@@ -347,11 +400,28 @@ function renderTopbar(route) {
         <button class="icon-btn" type="button" data-open-import aria-label="Adicionar músicas">${icon('upload', 22)}</button>
       </div>`;
   } else if (route.name === 'library') {
+    const hasFolders = store.getFolders().length > 0;
     html = `
       <h1 class="topbar-title">Biblioteca</h1>
       <div class="topbar-actions">
+        ${hasFolders ? `<button class="icon-btn" type="button" data-action="rescan-folders" aria-label="Atualizar biblioteca" title="Atualizar biblioteca">${icon('refresh', 22)}</button>` : ''}
         <button class="btn btn-primary btn-sm" type="button" data-open-import>${icon('plus', 16)}<span>Adicionar</span></button>
       </div>`;
+  } else if (route.name === 'import') {
+    html = `<h1 class="topbar-title">Importar músicas</h1>`;
+  } else if (route.name === 'artist') {
+    html = `
+      <button class="icon-btn topbar-back" type="button" data-action="go-back" aria-label="Voltar para biblioteca">${icon('arrow-left', 22)}</button>
+      <h1 class="topbar-title topbar-title-truncate">${esc(route.artistName)}</h1>`;
+  } else if (route.name === 'album') {
+    const album = store.getAlbum(route.albumKey);
+    html = `
+      <button class="icon-btn topbar-back" type="button" data-action="go-back" aria-label="Voltar para biblioteca">${icon('arrow-left', 22)}</button>
+      <h1 class="topbar-title topbar-title-truncate">${esc(album?.name || 'Álbum')}</h1>`;
+  } else if (route.name === 'folder') {
+    html = `
+      <button class="icon-btn topbar-back" type="button" data-action="go-back" aria-label="Voltar para biblioteca">${icon('arrow-left', 22)}</button>
+      <h1 class="topbar-title topbar-title-truncate">${esc(route.folderPath ? route.folderPath.split('/').pop() : 'Pasta')}</h1>`;
   } else if (route.name === 'playlists') {
     html = `
       <h1 class="topbar-title">Playlists</h1>
@@ -385,6 +455,18 @@ function renderRoute(options = {}) {
     navigate('playlists', { replace: true });
     return;
   }
+  if (route.name === 'artist' && !store.getArtist(route.artistName)) {
+    navigate('library', { replace: true });
+    return;
+  }
+  if (route.name === 'album' && !store.getAlbum(route.albumKey)) {
+    navigate('library', { replace: true });
+    return;
+  }
+  if (route.name === 'folder' && !store.getFolder(route.folderId)) {
+    navigate('library', { replace: true });
+    return;
+  }
   const key = routeKey(route);
   const view = $('view');
   const previousScroll = view.scrollTop;
@@ -413,11 +495,23 @@ function renderView(route) {
     case 'library':
       view.innerHTML = renderLibraryView();
       break;
+    case 'artist':
+      view.innerHTML = renderArtistView(route.artistName);
+      break;
+    case 'album':
+      view.innerHTML = renderAlbumView(route.albumKey);
+      break;
+    case 'folder':
+      view.innerHTML = renderFolderView(route.folderId, route.folderPath);
+      break;
     case 'playlists':
       view.innerHTML = renderPlaylistsView();
       break;
     case 'playlist':
       view.innerHTML = renderPlaylistView(route.playlistId);
+      break;
+    case 'import':
+      view.innerHTML = renderImportView();
       break;
     case 'favorites':
       view.innerHTML = renderFavoritesView();
@@ -441,13 +535,41 @@ function renderView(route) {
 // ---------- Listas e cards ----------
 
 function currentLibraryTracks() {
-  return store.queryTracks({ ...state.library, sort: store.getSettings().sort });
+  const { q, genre, cat } = state.library;
+  const sort = store.getSettings().sort;
+  if (cat === 'favorites') return store.queryTracks({ q, favOnly: true, sort });
+  if (cat === 'recent') return store.queryTracks({ q, sort: 'added' });
+  if (cat === 'played') {
+    return store
+      .mostPlayed(300)
+      .map((entry) => entry.track)
+      .filter((track) => {
+        if (!q) return true;
+        const haystack = normalizeText(`${track.title} ${track.artist} ${track.album}`);
+        return haystack.includes(normalizeText(q));
+      });
+  }
+  return store.queryTracks({ q, genre, sort });
 }
 
 function idsForList(list, element) {
   if (list === 'library') return currentLibraryTracks().map((track) => track.id);
   if (list === 'favorites') return store.queryTracks({ favOnly: true }).map((track) => track.id);
+  if (list === 'recent' || list === 'played') return currentLibraryTracks().map((track) => track.id);
   if (list === 'history') return store.getHistory(100).map((entry) => entry.track.id);
+  if (list === 'artist') {
+    const name = element?.dataset?.artist || '';
+    return store.artistTracks(name).map((track) => track.id);
+  }
+  if (list === 'album') {
+    const album = store.getAlbum(element?.dataset?.albumKey || '');
+    return album ? album.trackIds.filter((trackId) => store.getTrack(trackId)) : [];
+  }
+  if (list === 'folder') {
+    return store
+      .tracksInFolder(element?.dataset?.folderId || '', element?.dataset?.folderPath || '')
+      .map((track) => track.id);
+  }
   if (list === 'playlist') {
     const id = element?.dataset?.playlistId || state.route.playlistId;
     const playlist = store.getPlaylist(id);
@@ -627,27 +749,73 @@ function renderHomeView() {
   }`;
 }
 
+function entityCover(coverTrackId, iconName = 'user') {
+  if (coverTrackId) {
+    const track = store.getTrack(coverTrackId);
+    if (track) return coverHtml(track.id, track.hasCover, track.title);
+  }
+  return `<span class="cover no-cover" data-cover-wrap><span class="cover-ph">${icon(iconName, 30)}</span></span>`;
+}
+
 function renderLibraryView() {
   const all = store.getTracks();
   if (!all.length) {
     return `<div class="empty">
       <div class="empty-icon">${icon('disc', 34)}</div>
       <h2>Sua biblioteca está vazia</h2>
-      <p>Adicione músicas do aparelho para começar. Os arquivos ficam salvos somente aqui.</p>
-      <button class="btn btn-primary" type="button" data-open-import>${icon('upload', 18)} Adicionar músicas</button>
+      <p>Adicione pastas do aparelho para encontrar automaticamente todas as suas músicas, ou envie arquivos individuais.</p>
+      <div class="hero-actions">
+        <button class="btn btn-primary" type="button" data-action="add-folder">${icon('folder-open', 18)} Adicionar pasta</button>
+        <button class="btn btn-ghost" type="button" data-open-import>${icon('upload', 18)} Arquivos</button>
+      </div>
     </div>`;
+  }
+  if (!LIBRARY_CATEGORIES.some((category) => category.key === state.library.cat)) {
+    state.library.cat = 'all';
   }
   const genres = store.genres();
   if (state.library.genre && !genres.includes(state.library.genre)) state.library.genre = '';
   return `<div class="search-row">
     <div class="search-box">
       ${icon('search', 19)}
-      <input id="library-search" type="search" inputmode="search" autocomplete="off" placeholder="Buscar na biblioteca" value="${esc(state.library.q)}" aria-label="Buscar na biblioteca">
+      <input id="library-search" type="search" inputmode="search" autocomplete="off" placeholder="Buscar músicas, artistas e álbuns" value="${esc(state.library.q)}" aria-label="Buscar na biblioteca">
       <button class="search-clear" id="library-clear" type="button" aria-label="Limpar busca" ${state.library.q ? '' : 'hidden'}>${icon('x', 14)}</button>
     </div>
     <button class="icon-btn" type="button" data-action="open-sort" aria-label="Ordenar" title="Ordenar">${icon('sort', 22)}</button>
   </div>
-  ${
+  <div class="chips cat-chips" id="cat-chips">${LIBRARY_CATEGORIES.map(
+    (category) =>
+      `<button class="chip ${state.library.cat === category.key ? 'is-active' : ''}" type="button" data-action="set-cat" data-cat="${category.key}">${category.label}</button>`
+  ).join('')}</div>
+  <div id="library-results">${renderLibraryCategory()}</div>`;
+}
+
+function renderLibraryCategory() {
+  const cat = state.library.cat;
+  switch (cat) {
+    case 'artists':
+      return renderArtistsCategory();
+    case 'albums':
+      return renderAlbumsCategory();
+    case 'genres':
+      return renderGenresCategory();
+    case 'folders':
+      return renderFoldersCategory();
+    case 'favorites':
+      return renderCatList('favorites', 'Músicas favoritas', 'heart');
+    case 'recent':
+      return renderCatList('recent', 'Adicionadas recentemente', 'clock');
+    case 'played':
+      return renderCatList('played', 'Mais reproduzidas', 'chart');
+    default:
+      return renderAllMusicCategory();
+  }
+}
+
+function renderAllMusicCategory() {
+  const genres = store.genres();
+  const results = renderLibraryResults();
+  return `${
     genres.length
       ? `<div class="chips" id="genre-chips">${['', ...genres]
           .map(
@@ -656,8 +824,141 @@ function renderLibraryView() {
           )
           .join('')}</div>`
       : ''
+  }${results}`;
+}
+
+function renderCatList(listKey, title, iconName) {
+  const tracks = currentLibraryTracks();
+  if (!tracks.length) {
+    return `<div class="empty">
+      <div class="empty-icon">${icon(iconName, 30)}</div>
+      <h2>${title}</h2>
+      <p>${
+        listKey === 'played'
+          ? 'As músicas que você mais toca aparecem aqui.'
+          : listKey === 'favorites'
+            ? 'Toque no coração de uma música para vê-la aqui.'
+            : 'Adicione músicas para vê-las aqui.'
+      }</p>
+    </div>`;
   }
-  <div id="library-results">${renderLibraryResults()}</div>`;
+  return `<div class="list-toolbar">
+    <span>${plural(tracks.length, 'música', 'músicas')}</span>
+    <div class="list-toolbar-actions">
+      <button class="icon-btn sm" type="button" data-action="play-list" data-list="${listKey}" aria-label="Tocar lista">${icon('play', 18)}</button>
+      <button class="icon-btn sm" type="button" data-action="shuffle-list" data-list="${listKey}" aria-label="Tocar aleatório">${icon('shuffle', 18)}</button>
+    </div>
+  </div>
+  <div class="track-list" data-track-list="${listKey}">${tracks.map((track) => trackRow(track)).join('')}</div>`;
+}
+
+function renderArtistsCategory() {
+  const q = normalizeText(state.library.q);
+  const artists = store.artists().filter((artist) => !q || normalizeText(artist.name).includes(q));
+  if (!artists.length) {
+    return `<div class="empty">
+      <div class="empty-icon">${icon('user', 30)}</div>
+      <h2>Nenhum artista encontrado</h2>
+      <p>Os artistas são organizados automaticamente a partir das tags das suas músicas.</p>
+    </div>`;
+  }
+  return `<div class="entity-grid">${artists
+    .map(
+      (artist) => `<a class="card entity-card" href="#/artist/${encodeURIComponent(artist.name)}">
+        <span class="card-cover">${entityCover(artist.coverTrackId, 'user')}</span>
+        <span class="card-title">${esc(artist.name)}</span>
+        <span class="card-sub">${plural(artist.count, 'música', 'músicas')}${artist.albumCount ? ` · ${plural(artist.albumCount, 'álbum', 'álbuns')}` : ''}</span>
+      </a>`
+    )
+    .join('')}</div>`;
+}
+
+function renderAlbumsCategory() {
+  const q = normalizeText(state.library.q);
+  const albums = store.albums().filter(
+    (album) => !q || normalizeText(`${album.name} ${album.artist}`).includes(q)
+  );
+  if (!albums.length) {
+    return `<div class="empty">
+      <div class="empty-icon">${icon('disc', 30)}</div>
+      <h2>Nenhum álbum encontrado</h2>
+      <p>Os álbuns são organizados automaticamente a partir das tags das suas músicas.</p>
+    </div>`;
+  }
+  return `<div class="entity-grid">${albums
+    .map(
+      (album) => `<a class="card entity-card" href="#/album/${encodeURIComponent(album.key)}">
+        <span class="card-cover">${entityCover(album.coverTrackId, 'disc')}</span>
+        <span class="card-title">${esc(album.name)}</span>
+        <span class="card-sub">${esc(album.artist)}${album.year ? ` · ${album.year}` : ''}</span>
+      </a>`
+    )
+    .join('')}</div>`;
+}
+
+function renderGenresCategory() {
+  const q = normalizeText(state.library.q);
+  const counts = new Map();
+  store.getTracks().forEach((track) => {
+    if (!track.genre) return;
+    counts.set(track.genre, (counts.get(track.genre) || 0) + 1);
+  });
+  const genres = [...counts.entries()]
+    .filter(([genre]) => !q || normalizeText(genre).includes(q))
+    .sort((a, b) => a[0].localeCompare(b[0], 'pt-BR'));
+  if (!genres.length) {
+    return `<div class="empty">
+      <div class="empty-icon">${icon('sparkles', 30)}</div>
+      <h2>Nenhum gênero encontrado</h2>
+      <p>Edite os metadados de uma música para atribuir um gênero a ela.</p>
+    </div>`;
+  }
+  return `<div class="chips chips-wrap genre-grid">${genres
+    .map(
+      ([genre, count]) =>
+        `<button class="chip" type="button" data-action="pick-genre" data-genre="${esc(genre)}">${esc(genre)} <span class="chip-count">${count}</span></button>`
+    )
+    .join('')}</div>`;
+}
+
+function renderFoldersCategory() {
+  const folders = store.getFolders();
+  const supported = library.foldersSupported();
+  const cards = folders
+    .map((folder) => {
+      const count = store.getTracks().filter((track) => track.folderId === folder.id).length;
+      const lastScan = folder.lastScanAt
+        ? new Date(folder.lastScanAt).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+        : 'nunca';
+      const platformLabel = folder.platform === 'native' ? 'Android' : 'Navegador';
+      return `<div class="folder-card panel">
+        <button class="folder-card-main" type="button" data-action="folder-open-root" data-folder="${esc(`${folder.id}::`)}">
+          <span class="folder-card-icon">${icon('folder-open', 22)}</span>
+          <span class="folder-card-info">
+            <strong>${esc(folder.name)}</strong>
+            <span>${plural(count, 'música importada', 'músicas importadas')} · ${platformLabel} · varredura: ${esc(lastScan)}</span>
+          </span>
+          <span class="chevron">${icon('chevron-right', 18)}</span>
+        </button>
+        <div class="folder-card-actions">
+          <button class="btn btn-ghost btn-sm" type="button" data-action="refresh-folder" data-id="${esc(folder.id)}">${icon('refresh', 15)} Atualizar</button>
+          <button class="btn btn-ghost btn-sm" type="button" data-action="remove-folder" data-id="${esc(folder.id)}">${icon('trash', 15)} Remover</button>
+        </div>
+      </div>`;
+    })
+    .join('');
+  return `<p class="view-intro">Pastas conectadas ao Vynl. A varredura encontra os arquivos de áudio e os organiza por metadados, sem duplicar músicas.</p>
+  ${supported ? '' : `<div class="empty empty-sm">
+    <div class="empty-icon">${icon('info', 26)}</div>
+    <h2>Pastas indisponíveis neste navegador</h2>
+    <p>A seleção de pastas funciona no app Android (Vynl) e em navegadores desktop Chrome/Edge. Aqui, use “Arquivos” para importar individualmente.</p>
+  </div>`}
+  ${cards}
+  ${
+    supported
+      ? `<button class="btn btn-ghost folder-add-btn" type="button" data-action="add-folder">${icon('folder-plus', 18)} Adicionar pasta</button>`
+      : ''
+  }`;
 }
 
 function renderLibraryResults() {
@@ -684,12 +985,303 @@ function renderLibraryResults() {
 function refreshLibrary() {
   const results = $('library-results');
   if (!results) return;
-  results.innerHTML = renderLibraryResults();
+  results.innerHTML = renderLibraryCategory();
   hydrateCovers(results);
   syncTrackRows();
   syncFavoriteButtons();
   const clearBtn = $('library-clear');
   if (clearBtn) clearBtn.hidden = !state.library.q;
+}
+
+// ---------- Artista, álbum e pasta ----------
+
+function renderArtistView(artistName) {
+  const artist = store.getArtist(artistName);
+  if (!artist) return '';
+  const tracks = store.artistTracks(artist.name);
+  const artistAlbums = store
+    .albums()
+    .filter((album) => normalizeText(album.artist) === normalizeText(artist.name));
+  const encodedName = encodeURIComponent(artist.name);
+  return `<section class="entity-hero">
+    <span class="entity-hero-cover">${entityCover(artist.coverTrackId, 'user')}</span>
+    <div class="entity-hero-text">
+      <p class="eyebrow">Artista</p>
+      <h1>${esc(artist.name)}</h1>
+      <p>${plural(artist.count, 'música', 'músicas')}${artist.albumCount ? ` · ${plural(artist.albumCount, 'álbum', 'álbuns')}` : ''}${artist.duration ? ` · ${fmtDurationLong(artist.duration)}` : ''}</p>
+    </div>
+  </section>
+  <div class="playlist-actions">
+    <button class="btn btn-primary" type="button" data-action="play-list" data-list="artist" data-artist="${esc(artist.name)}">${icon('play', 18)} Tocar</button>
+    <button class="btn btn-ghost" type="button" data-action="shuffle-list" data-list="artist" data-artist="${esc(artist.name)}">${icon('shuffle', 18)} Aleatório</button>
+  </div>
+  ${
+    artistAlbums.length
+      ? `<section class="section">
+          <div class="section-head"><h2>Álbuns</h2></div>
+          <div class="h-scroll">${artistAlbums
+            .map(
+              (album) => `<a class="card" href="#/album/${encodeURIComponent(album.key)}">
+                <span class="card-cover">${entityCover(album.coverTrackId, 'disc')}</span>
+                <span class="card-title">${esc(album.name)}</span>
+                <span class="card-sub">${album.year ? album.year : plural(album.count, 'faixa', 'faixas')}</span>
+              </a>`
+            )
+            .join('')}</div>
+        </section>`
+      : ''
+  }
+  <section class="section">
+    <div class="section-head"><h2>Músicas</h2></div>
+    <div class="track-list" data-track-list="artist" data-artist="${esc(artist.name)}">${tracks.map((track) => trackRow(track)).join('')}</div>
+  </section>`;
+}
+
+function renderAlbumView(albumKey) {
+  const album = store.getAlbum(albumKey);
+  if (!album) return '';
+  const tracks = store.albumTracks(album);
+  return `<section class="entity-hero">
+    <span class="entity-hero-cover">${entityCover(album.coverTrackId, 'disc')}</span>
+    <div class="entity-hero-text">
+      <p class="eyebrow">Álbum</p>
+      <h1>${esc(album.name)}</h1>
+      <p>${esc(album.artist)}${album.year ? ` · ${album.year}` : ''} · ${plural(album.count, 'faixa', 'faixas')}${album.duration ? ` · ${fmtDurationLong(album.duration)}` : ''}</p>
+    </div>
+  </section>
+  <div class="playlist-actions">
+    <button class="btn btn-primary" type="button" data-action="play-list" data-list="album" data-album-key="${esc(album.key)}">${icon('play', 18)} Tocar</button>
+    <button class="btn btn-ghost" type="button" data-action="shuffle-list" data-list="album" data-album-key="${esc(album.key)}">${icon('shuffle', 18)} Aleatório</button>
+  </div>
+  <section class="section">
+    <div class="track-list" data-track-list="album" data-album-key="${esc(album.key)}">${tracks.map((track) => trackRow(track)).join('')}</div>
+  </section>`;
+}
+
+function renderFolderView(folderId, folderPath) {
+  const folder = store.getFolder(folderId);
+  if (!folder) return '';
+  const tracks = store.tracksInFolder(folderId, folderPath);
+  const subs = store.subFoldersOf(folderId, folderPath);
+  const duration = tracks.reduce((sum, track) => sum + (track.duration || 0), 0);
+  const name = folderPath ? folderPath.split('/').pop() : folder.name;
+  const folderKey = encodeURIComponent(`${folderId}::${folderPath}`);
+  const breadcrumb = folderPath
+    ? folderPath
+        .split('/')
+        .map((segment, index, all) => {
+          const path = all.slice(0, index + 1).join('/');
+          return `<a href="#/folder/${encodeURIComponent(`${folderId}::${path}`)}">${esc(segment)}</a>`;
+        })
+        .join(' / ')
+    : esc(folder.name);
+  return `<section class="entity-hero">
+    <span class="entity-hero-cover folder-hero-icon">${icon('folder-open', 40)}</span>
+    <div class="entity-hero-text">
+      <p class="eyebrow">Pasta</p>
+      <h1>${esc(name)}</h1>
+      <p class="folder-crumb">${breadcrumb}</p>
+      <p>${plural(tracks.length, 'música', 'músicas')}${duration ? ` · ${fmtDurationLong(duration)}` : ''}</p>
+    </div>
+  </section>
+  ${
+    tracks.length
+      ? `<div class="playlist-actions">
+          <button class="btn btn-primary" type="button" data-action="play-list" data-list="folder" data-folder-id="${esc(folderId)}" data-folder-path="${esc(folderPath)}">${icon('play', 18)} Tocar</button>
+          <button class="btn btn-ghost" type="button" data-action="shuffle-list" data-list="folder" data-folder-id="${esc(folderId)}" data-folder-path="${esc(folderPath)}">${icon('shuffle', 18)} Aleatório</button>
+        </div>`
+      : ''
+  }
+  ${
+    subs.length
+      ? `<div class="folder-sub-list">${subs
+          .map(
+            (sub) => `<button class="folder-row" type="button" data-action="folder-open" data-folder="${esc(`${folderId}::${sub.path}`)}">
+              ${icon('folder', 20)}
+              <span class="folder-row-name">${esc(sub.name)}</span>
+              <span class="folder-row-count">${plural(sub.count, 'música', 'músicas')}</span>
+              ${icon('chevron-right', 16)}
+            </button>`
+          )
+          .join('')}</div>`
+      : ''
+  }
+  ${
+    tracks.length
+      ? `<div class="track-list" data-track-list="folder" data-folder-id="${esc(folderId)}" data-folder-path="${esc(folderPath)}">${tracks.map((track) => trackRow(track)).join('')}</div>`
+      : subs.length
+        ? ''
+        : `<div class="empty">
+            <div class="empty-icon">${icon('folder-open', 30)}</div>
+            <h2>Pasta vazia</h2>
+            <p>Nenhum arquivo de áudio encontrado aqui.</p>
+          </div>`
+  }`;
+}
+
+// ---------- Importar músicas ----------
+
+function renderImportView() {
+  const settings = store.getSettings();
+  const folders = store.getFolders();
+  const supported = library.foldersSupported();
+  const yt = state.importUI;
+  return `<section class="settings-section">
+    <h2>Do aparelho</h2>
+    <div class="panel">
+      <button class="setting-row-btn" type="button" data-action="pick-files">
+        <span class="setting-row-icon">${icon('upload', 18)}</span>
+        <span class="setting-row-info">
+          <span class="setting-row-title">Escolher arquivos</span>
+          <span class="setting-row-desc">MP3, M4A, FLAC, WAV, OGG, Opus e AAC. Metadados e capas são lidos do arquivo.</span>
+        </span>
+        <span class="chevron">${icon('chevron-right', 18)}</span>
+      </button>
+      <button class="setting-row-btn" type="button" data-action="add-folder" ${supported ? '' : 'disabled'}>
+        <span class="setting-row-icon">${icon('folder-open', 18)}</span>
+        <span class="setting-row-info">
+          <span class="setting-row-title">Adicionar pasta de músicas</span>
+          <span class="setting-row-desc">${
+            supported
+              ? 'Encontra todos os áudios da pasta e subpastas, organiza por metadados e evita duplicatas.'
+              : 'Indisponível neste navegador. Use o app Android ou o Chrome/Edge do computador.'
+          }</span>
+        </span>
+        <span class="chevron">${icon('chevron-right', 18)}</span>
+      </button>
+      ${
+        folders.length
+          ? `<button class="setting-row-btn" type="button" data-action="rescan-folders">
+              <span class="setting-row-icon">${icon('refresh', 18)}</span>
+              <span class="setting-row-info">
+                <span class="setting-row-title">Atualizar biblioteca</span>
+                <span class="setting-row-desc">Procura arquivos novos nas ${plural(folders.length, 'pasta conectada', 'pastas conectadas')}.</span>
+              </span>
+              <span class="chevron">${icon('chevron-right', 18)}</span>
+            </button>`
+          : ''
+      }
+      <div class="setting-row">
+        <span class="setting-row-icon">${icon('clock', 18)}</span>
+        <div class="setting-row-info">
+          <span class="setting-row-title">Varredura automática</span>
+          <span class="setting-row-desc">Ao abrir o app, procura arquivos novos nas pastas conectadas.</span>
+        </div>
+        <label class="switch">
+          <input id="settings-autoscan" type="checkbox" ${settings.autoScanFolders ? 'checked' : ''} aria-label="Varredura automática">
+          <span class="switch-track"></span>
+        </label>
+      </div>
+      <p class="sheet-note">Os arquivos importados são salvos na biblioteca do Vynl (armazenamento do próprio app) e entram automaticamente nas categorias. As pastas conectadas ficam salvas para a próxima vez.</p>
+    </div>
+  </section>
+  <section class="settings-section">
+    <h2>YouTube</h2>
+    <div class="panel">
+      <p class="sheet-note">Encontre músicas pelo nome ou artista e abra no YouTube. Por respeito aos termos de uso do YouTube, o Vynl não baixa áudio da plataforma — baixe apenas o que você tem o direito de usar e importe os arquivos acima.</p>
+      <div class="search-row import-search-row">
+        <div class="search-box">
+          ${icon('search', 19)}
+          <input id="yt-search-input" type="search" inputmode="search" autocomplete="off" placeholder="Música ou artista no YouTube" value="${esc(yt.ytQuery)}" aria-label="Buscar no YouTube">
+        </div>
+        <button class="btn btn-primary btn-sm" type="button" data-action="yt-search" ${yt.ytLoading ? 'disabled' : ''}>${yt.ytLoading ? '<span class="spinner"></span>' : 'Buscar'}</button>
+      </div>
+      ${yt.ytError ? `<p class="import-error">${icon('info', 16)} ${esc(yt.ytError)}</p>` : ''}
+      ${
+        yt.ytResults
+          ? yt.ytResults.length
+            ? `<div class="result-list">${yt.ytResults.map(ytResultRow).join('')}</div>`
+            : `<p class="sheet-note">Nenhum resultado encontrado.</p>`
+          : ''
+      }
+      ${
+        !settings.youtubeApiKey
+          ? `<p class="sheet-note">Para buscar dentro do app, configure uma chave da API do YouTube em <a href="#/settings">Ajustes → Integrações</a> (Google Cloud → YouTube Data API v3, uso gratuito). Sem a chave, use “Abrir no YouTube”.</p>`
+          : ''
+      }
+      <button class="btn btn-ghost btn-sm import-open-yt" type="button" data-action="yt-open-search">${icon('youtube', 16)} Abrir busca no YouTube</button>
+    </div>
+  </section>
+  <section class="settings-section">
+    <h2>Fontes que autorizam download</h2>
+    <div class="panel">
+      <p class="sheet-note">O Internet Archive reúne milhões de gravações com licença aberta ou de domínio público. Busque, confira a licença do item e baixe apenas o que os direitos permitirem.</p>
+      <div class="search-row import-search-row">
+        <div class="search-box">
+          ${icon('search', 19)}
+          <input id="ia-search-input" type="search" inputmode="search" autocomplete="off" placeholder="Buscar no Internet Archive" value="${esc(yt.iaQuery)}">
+        </div>
+        <button class="btn btn-primary btn-sm" type="button" data-action="ia-search" ${yt.iaLoading ? 'disabled' : ''}>${yt.iaLoading ? '<span class="spinner"></span>' : 'Buscar'}</button>
+      </div>
+      ${yt.iaError ? `<p class="import-error">${icon('info', 16)} ${esc(yt.iaError)}</p>` : ''}
+      ${
+        yt.iaResults
+          ? yt.iaResults.length
+            ? `<div class="result-list">${yt.iaResults.map(iaResultRow).join('')}</div>`
+            : `<p class="sheet-note">Nenhum resultado encontrado.</p>`
+          : ''
+      }
+    </div>
+  </section>`;
+}
+
+function ytResultRow(item) {
+  return `<div class="result-row">
+    ${item.thumbnail ? `<img class="result-thumb" src="${esc(item.thumbnail)}" alt="" loading="lazy" decoding="async">` : `<span class="result-thumb result-thumb-ph">${icon('youtube', 20)}</span>`}
+    <div class="result-info">
+      <strong>${esc(item.title)}</strong>
+      <span>${esc(item.channel)}${item.duration ? ` · ${fmtTime(item.duration)}` : ''}</span>
+    </div>
+    <a class="icon-btn sm" href="${esc(item.watchUrl)}" target="_blank" rel="noopener noreferrer" aria-label="Abrir no YouTube">${icon('external', 18)}</a>
+  </div>`;
+}
+
+function iaResultRow(item) {
+  const expanded = state.importUI.expanded === item.identifier;
+  return `<div class="result-item">
+    <button class="result-row result-row-btn" type="button" data-action="ia-expand" data-identifier="${esc(item.identifier)}" aria-expanded="${expanded}">
+      <div class="result-info">
+        <strong>${esc(item.title)}</strong>
+        <span>${esc(item.creator || 'Autor desconhecido')}${item.year ? ` · ${esc(item.year)}` : ''}</span>
+        ${item.licenseUrl ? `<span class="result-license">${icon('link', 13)} ${esc(item.licenseUrl)}</span>` : ''}
+      </div>
+      ${icon(expanded ? 'chevron-down' : 'chevron-right', 18)}
+    </button>
+    ${expanded ? renderIaFiles(item) : ''}
+  </div>`;
+}
+
+function renderIaFiles(item) {
+  const ui = state.importUI;
+  if (ui.itemLoading === item.identifier) {
+    return `<div class="ia-files"><span class="spinner"></span> Carregando arquivos…</div>`;
+  }
+  if (!ui.itemInfo || ui.itemInfo.identifier !== item.identifier) {
+    return `<div class="ia-files">Abra o item para ver os arquivos.</div>`;
+  }
+  if (!ui.itemInfo.files.length) {
+    return `<div class="ia-files">Nenhum arquivo de áudio neste item.</div>`;
+  }
+  return `<div class="ia-files">${ui.itemInfo.files
+    .map((file) => {
+      const downloading = ui.downloading === `${item.identifier}/${file.name}`;
+      return `<div class="ia-file">
+        <div class="ia-file-info">
+          <strong>${esc(file.title || file.name)}</strong>
+          <span>${esc(file.format)}${file.size ? ` · ${formatBytes(file.size)}` : ''}${file.length ? ` · ${fmtTime(file.length)}` : ''}</span>
+          ${downloading ? `<span class="ia-file-progress" data-ia-progress="${esc(item.identifier)}/${esc(file.name)}">Baixando…</span>` : ''}
+        </div>
+        <button class="btn btn-ghost btn-sm" type="button" data-action="ia-download" data-identifier="${esc(item.identifier)}" data-name="${esc(file.name)}" data-url="${esc(file.url)}" ${downloading ? 'disabled' : ''}>${icon('download', 15)} Baixar</button>
+      </div>`;
+    })
+    .join('')}</div>`;
+}
+
+function refreshImportSection() {
+  if (state.route.name !== 'import') return;
+  const view = $('view');
+  view.innerHTML = renderImportView();
+  hydrateCovers(view);
 }
 
 function renderPlaylistsView() {
@@ -863,8 +1455,16 @@ function renderSettingsView() {
       <button class="setting-row-btn" type="button" data-open-import>
         <span class="setting-row-icon">${icon('upload', 18)}</span>
         <span class="setting-row-info">
-          <span class="setting-row-title">Adicionar músicas</span>
-          <span class="setting-row-desc">Importar arquivos de áudio do aparelho.</span>
+          <span class="setting-row-title">Importar músicas</span>
+          <span class="setting-row-desc">Pastas do aparelho, arquivos avulsos, YouTube e fontes livres.</span>
+        </span>
+        <span class="chevron">${icon('chevron-right', 18)}</span>
+      </button>
+      <button class="setting-row-btn" type="button" data-action="open-folders-cat">
+        <span class="setting-row-icon">${icon('folder-open', 18)}</span>
+        <span class="setting-row-info">
+          <span class="setting-row-title">Pastas conectadas</span>
+          <span class="setting-row-desc">${plural(store.getFolders().length, 'pasta conectada', 'pastas conectadas')} — varredura automática de novos arquivos.</span>
         </span>
         <span class="chevron">${icon('chevron-right', 18)}</span>
       </button>
@@ -894,13 +1494,28 @@ function renderSettingsView() {
     </div>
   </section>
   <section class="settings-section">
+    <h2>Integrações</h2>
+    <div class="panel">
+      <div class="setting-row is-column">
+        <div class="setting-row-info">
+          <span class="setting-row-title">Chave da API do YouTube</span>
+          <span class="setting-row-desc">Opcional. Habilita a busca de músicas dentro do app pela API oficial do YouTube (Google Cloud → YouTube Data API v3). Sem a chave, a busca abre o YouTube no navegador. O Vynl não baixa áudio do YouTube.</span>
+        </div>
+        <div class="settings-key-row">
+          <input class="field" id="settings-yt-key" type="password" autocomplete="off" spellcheck="false" placeholder="Cole sua chave (AIza…)" value="${esc(settings.youtubeApiKey)}">
+          <button class="btn btn-primary btn-sm" type="button" data-action="save-yt-key">Salvar</button>
+        </div>
+      </div>
+    </div>
+  </section>
+  <section class="settings-section">
     <h2>Aplicativo</h2>
     <div class="panel">
       ${installRow}
       <div class="setting-row">
         <span class="setting-row-icon">${icon('vinyl', 18)}</span>
         <div class="setting-row-info">
-          <span class="setting-row-title">Vynl Mobile 1.0</span>
+          <span class="setting-row-title">Vynl Mobile 1.1</span>
           <span class="setting-row-desc">Player pessoal e offline. Seus arquivos e dados ficam somente neste dispositivo. Recursos de YouTube Music continuam disponíveis na versão web do Vynl.</span>
         </div>
       </div>
@@ -1007,6 +1622,10 @@ function mountPlayerSheet() {
         <button class="icon-btn big" type="button" data-action="next-track" aria-label="Próxima">${icon('skip-forward', 28)}</button>
         <button id="now-repeat" class="icon-btn mode-btn" type="button" data-action="cycle-repeat" aria-label="Repetir">${icon('repeat', 20)}<span class="mode-badge" id="now-repeat-badge" hidden>1</span></button>
       </div>
+      <div class="now-volume">
+        <button class="icon-btn sm" type="button" data-action="toggle-mute" id="now-mute" aria-label="Silenciar">${icon('volume', 19)}</button>
+        <input id="now-volume" class="slider" type="range" min="0" max="1" step="0.01" value="0.85" style="--fill:85%" aria-label="Volume">
+      </div>
       <div class="now-actions">
         <button class="now-action" type="button" data-action="now-playlist">${icon('playlist-plus', 22)}<small>Playlist</small></button>
         <button class="now-action" type="button" data-action="open-queue">${icon('list', 22)}<small>Fila</small></button>
@@ -1110,6 +1729,17 @@ function updateNowControls() {
       'aria-label',
       ps.repeat === 'one' ? 'Repetir uma música' : ps.repeat === 'all' ? 'Repetir fila' : 'Repetir: desligado'
     );
+  }
+  const volume = $('now-volume');
+  if (volume) {
+    volume.value = String(ps.volume);
+    volume.style.setProperty('--fill', `${Math.round(ps.volume * 100)}%`);
+  }
+  const mute = $('now-mute');
+  if (mute) {
+    mute.innerHTML = icon(ps.muted || ps.volume === 0 ? 'volume-x' : 'volume', 19);
+    mute.classList.toggle('is-on', Boolean(ps.muted));
+    mute.setAttribute('aria-label', ps.muted ? 'Reativar som' : 'Silenciar');
   }
   updateSleepLabel();
 }
@@ -1322,7 +1952,11 @@ function mountDialogs() {
         <label>Artista<input class="field" id="edit-artist" maxlength="200"></label>
         <label>Álbum<input class="field" id="edit-album" maxlength="200"></label>
       </div>
-      <label>Gênero<input class="field" id="edit-genre" maxlength="120" placeholder="Ex.: Rock, Jazz, Pop"></label>
+      <div class="edit-grid">
+        <label>Gênero<input class="field" id="edit-genre" maxlength="120" placeholder="Ex.: Rock, Jazz, Pop"></label>
+        <label>Ano<input class="field" id="edit-year" type="number" min="1800" max="2200" inputmode="numeric" placeholder="Ex.: 1991"></label>
+      </div>
+      <label>Número da faixa<input class="field" id="edit-track-number" type="number" min="1" max="499" inputmode="numeric" placeholder="Ex.: 3"></label>
       <div class="dialog-actions">
         <button class="btn btn-ghost" type="button" data-close-dialog>Cancelar</button>
         <button class="btn btn-primary" type="submit">Salvar</button>
@@ -1419,10 +2053,21 @@ function openTrackActions(trackId, options = {}) {
       },
     });
   }
+  if (track.source === 'folder' && track.fileUri.startsWith('content://')) {
+    actions.push({
+      key: 'delete-file',
+      icon: 'trash',
+      label: 'Excluir arquivo do aparelho',
+      sub: 'Apaga o arquivo original, com confirmação',
+      danger: true,
+      run: () => deleteDeviceFileFlow(trackId),
+    });
+  }
   actions.push({
     key: 'delete',
     icon: 'trash',
-    label: 'Excluir da biblioteca',
+    label: track.source === 'folder' ? 'Remover da biblioteca' : 'Excluir da biblioteca',
+    sub: track.source === 'folder' ? 'Mantém o arquivo original no aparelho' : '',
     danger: true,
     run: () => deleteTrackFlow(trackId),
   });
@@ -1630,18 +2275,63 @@ async function importFiles(fileList) {
 async function deleteTrackFlow(trackId) {
   const track = store.getTrack(trackId);
   if (!track) return;
+  const fromFolder = track.source === 'folder';
   const confirmed = await confirmAction({
-    title: 'Excluir música?',
-    message: `“${track.title}” será removida da biblioteca, das playlists e das curtidas. Esta ação não pode ser desfeita.`,
-    confirmLabel: 'Excluir',
+    title: fromFolder ? 'Remover da biblioteca?' : 'Excluir música?',
+    message: fromFolder
+      ? `“${track.title}” será removida da biblioteca, das playlists e das curtidas. O arquivo original no aparelho é mantido e não será reimportado.`
+      : `“${track.title}” será removida da biblioteca, das playlists e das curtidas. Esta ação não pode ser desfeita.`,
+    confirmLabel: fromFolder ? 'Remover' : 'Excluir',
     cancelLabel: 'Cancelar',
     danger: true,
   });
   if (!confirmed) return;
-  await store.removeTrack(trackId);
+  await store.removeTrack(trackId, { ignoreUri: fromFolder });
   forgetCover(trackId);
   player.handleTrackDeleted(trackId);
-  toast('Música excluída.');
+  toast(fromFolder ? 'Removida da biblioteca.' : 'Música excluída.');
+  refreshCurrentView({ preserveScroll: true });
+}
+
+async function deleteDeviceFileFlow(trackId) {
+  const track = store.getTrack(trackId);
+  if (!track || !track.fileUri) return;
+  const confirmed = await confirmAction({
+    title: 'Excluir arquivo do aparelho?',
+    message: `O arquivo original “${track.fileName || track.title}” será excluído do aparelho e da biblioteca. Esta ação não pode ser desfeita.`,
+    confirmLabel: 'Excluir arquivo',
+    cancelLabel: 'Cancelar',
+    danger: true,
+  });
+  if (!confirmed) return;
+  try {
+    const Native = window.VynlNative;
+    const result = await Native?.LocalMusic?.deleteDocument?.({ uri: track.fileUri });
+    if (result?.error === 'no-write-permission') {
+      const fallback = await confirmAction({
+        title: 'Sem permissão para excluir',
+        message: 'O Android não permitiu excluir o arquivo original. Remover apenas da biblioteca? Ele não será reimportado.',
+        confirmLabel: 'Remover da biblioteca',
+        cancelLabel: 'Cancelar',
+        danger: true,
+      });
+      if (!fallback) return;
+      await store.removeTrack(trackId, { ignoreUri: true });
+      toast('Removida da biblioteca.');
+    } else if (result?.deleted === false) {
+      toast('Não foi possível excluir o arquivo.', { type: 'error' });
+      return;
+    } else {
+      await store.removeTrack(trackId);
+      toast('Arquivo excluído do aparelho.');
+    }
+  } catch (error) {
+    console.error('Falha ao excluir arquivo', error);
+    toast('Falha ao excluir o arquivo.', { type: 'error' });
+    return;
+  }
+  forgetCover(trackId);
+  player.handleTrackDeleted(trackId);
   refreshCurrentView({ preserveScroll: true });
 }
 
@@ -1738,9 +2428,321 @@ async function confirmWipeLibrary() {
   player.clearAll();
   await store.clearLibrary();
   clearCoverCache();
-  state.library = { q: '', genre: '' };
+  state.library = { q: '', genre: '', cat: 'all' };
   toast('Biblioteca apagada.');
   refreshCurrentView({ preserveScroll: true });
+}
+
+// ---------- Pastas, varredura e importação externa ----------
+
+function openImportDialog(titleText, messageText, iconName = 'folder-open') {
+  const dialog = $('import-dialog');
+  dialog.dataset.busy = '1';
+  $('import-icon').innerHTML = icon(iconName, 28);
+  $('import-title').textContent = titleText;
+  $('import-message').textContent = messageText;
+  $('import-progress').hidden = false;
+  $('import-bar').style.width = '0%';
+  $('import-current').textContent = '';
+  $('import-actions').hidden = true;
+  if (!dialog.open) dialog.showModal();
+}
+
+function showScanResult(summary) {
+  const iconEl = $('import-icon');
+  iconEl.innerHTML = summary.imported ? icon('check', 28) : icon('info', 28);
+  $('import-title').textContent = summary.imported ? 'Varredura concluída' : 'Nenhuma música nova';
+  const parts = [plural(summary.found || 0, 'arquivo encontrado', 'arquivos encontrados')];
+  if (summary.imported) parts.push(plural(summary.imported, 'nova música', 'novas músicas'));
+  if (summary.duplicates) parts.push(`${summary.duplicates} já existiam`);
+  if (summary.ignored) parts.push(`${summary.ignored} ignorada(s)`);
+  if (summary.tooLarge) parts.push(`${summary.tooLarge} grande(s)`);
+  if (summary.failed) parts.push(`${summary.failed} com falha`);
+  $('import-message').textContent = `${parts.join(' · ')}.`;
+  $('import-progress').hidden = true;
+  $('import-current').textContent = '';
+  $('import-actions').hidden = false;
+  $('import-dialog').dataset.busy = '0';
+}
+
+function scanProgressHook() {
+  return ({ done, total, fileName }) => {
+    const bar = $('import-bar');
+    if (bar) bar.style.width = `${total ? Math.round((done / total) * 100) : 0}%`;
+    const message = $('import-message');
+    if (message) {
+      message.textContent = total
+        ? `Importando ${Math.min(done + 1, total)} de ${total}…`
+        : 'Procurando arquivos de áudio…';
+    }
+    const current = $('import-current');
+    if (current) current.textContent = fileName || '';
+  };
+}
+
+async function runFolderScan(folder, titleText) {
+  if (state.scanRunning) {
+    toast('Já existe uma varredura em andamento.');
+    return null;
+  }
+  state.scanRunning = true;
+  openImportDialog(titleText || 'Atualizando biblioteca', `Procurando arquivos de áudio em “${folder.name}”…`);
+  try {
+    const summary = await library.scanAndImportFolder(folder, { onProgress: scanProgressHook() });
+    showScanResult(summary);
+    state.importSummary = { ...summary, scan: true };
+    return summary;
+  } catch (error) {
+    console.error('Falha na varredura', error);
+    $('import-dialog').dataset.busy = '0';
+    $('import-icon').innerHTML = icon('info', 28);
+    $('import-title').textContent = 'Falha na varredura';
+    $('import-message').textContent = error?.message || 'Não foi possível ler a pasta.';
+    $('import-progress').hidden = true;
+    $('import-actions').hidden = false;
+    return null;
+  } finally {
+    state.scanRunning = false;
+  }
+}
+
+async function addFolderFlow() {
+  if (state.scanRunning) {
+    toast('Já existe uma varredura em andamento.');
+    return;
+  }
+  if (!library.foldersSupported()) {
+    toast('A seleção de pastas está disponível no app Android e em navegadores desktop Chrome/Edge.', {
+      type: 'error',
+    });
+    return;
+  }
+  const result = await library.pickFolder();
+  if (result.cancelled) return;
+  if (!result.ok) {
+    toast(result.error || 'Não foi possível adicionar a pasta.', { type: 'error' });
+    return;
+  }
+  toast(`Pasta “${result.folder.name}” conectada.`);
+  const summary = await runFolderScan(result.folder, 'Conectando pasta');
+  if (summary) refreshCurrentView({ preserveScroll: true });
+  else refreshCurrentView({ preserveScroll: true });
+}
+
+async function refreshFolderFlow(folderId) {
+  const folder = store.getFolder(folderId);
+  if (!folder) return;
+  const summary = await runFolderScan(folder, 'Atualizando pasta');
+  if (summary) refreshCurrentView({ preserveScroll: true });
+}
+
+async function rescanAllFlow() {
+  const folders = store.getFolders();
+  if (!folders.length) {
+    toast('Nenhuma pasta conectada. Adicione uma pasta de músicas primeiro.');
+    return;
+  }
+  if (state.scanRunning) {
+    toast('Já existe uma varredura em andamento.');
+    return;
+  }
+  state.scanRunning = true;
+  openImportDialog('Atualizando biblioteca', `Procurando arquivos novos em ${plural(folders.length, 'pasta', 'pastas')}…`);
+  const totals = { found: 0, imported: 0, duplicates: 0, ignored: 0, failed: 0, tooLarge: 0 };
+  try {
+    for (const folder of folders) {
+      const summary = await library.scanAndImportFolder(folder, { onProgress: scanProgressHook() });
+      totals.found += summary.found || 0;
+      totals.imported += summary.imported || 0;
+      totals.duplicates += summary.duplicates || 0;
+      totals.ignored += summary.ignored || 0;
+      totals.failed += summary.failed || 0;
+      totals.tooLarge += summary.tooLarge || 0;
+    }
+    showScanResult(totals);
+    state.importSummary = { ...totals, scan: true };
+    refreshCurrentView({ preserveScroll: true });
+  } catch (error) {
+    console.error('Falha na varredura', error);
+    $('import-dialog').dataset.busy = '0';
+    $('import-title').textContent = 'Falha na varredura';
+    $('import-message').textContent = error?.message || 'Não foi possível atualizar a biblioteca.';
+    $('import-progress').hidden = true;
+    $('import-actions').hidden = false;
+  } finally {
+    state.scanRunning = false;
+  }
+}
+
+async function removeFolderFlow(folderId) {
+  const folder = store.getFolder(folderId);
+  if (!folder) return;
+  const confirmed = await confirmAction({
+    title: 'Remover pasta?',
+    message: `“${folder.name}” deixará de ser verificada automaticamente. As músicas já importadas continuam na sua biblioteca.`,
+    confirmLabel: 'Remover pasta',
+    cancelLabel: 'Cancelar',
+    danger: true,
+  });
+  if (!confirmed) return;
+  await library.dropFolderAccess(folder);
+  store.removeFolder(folderId);
+  vibrate(8);
+  toast('Pasta removida.');
+  refreshCurrentView({ preserveScroll: true });
+}
+
+async function ytSearchFlow() {
+  const input = $('yt-search-input');
+  const query = String(input?.value ?? state.importUI.ytQuery ?? '').trim();
+  if (!query) {
+    toast('Digite o nome da música ou do artista.');
+    return;
+  }
+  state.importUI.ytQuery = query;
+  state.importUI.ytLoading = true;
+  state.importUI.ytError = '';
+  state.importUI.ytResults = null;
+  refreshImportSection();
+  try {
+    state.importUI.ytResults = await sources.searchYouTube(query, store.getSettings().youtubeApiKey);
+  } catch (error) {
+    state.importUI.ytError =
+      error?.message === 'no-key'
+        ? 'Configure a chave da API do YouTube em Ajustes → Integrações para buscar dentro do app, ou use “Abrir busca no YouTube”.'
+        : error?.message || 'Falha na busca do YouTube.';
+  } finally {
+    state.importUI.ytLoading = false;
+    refreshImportSection();
+  }
+}
+
+function ytOpenSearchFlow() {
+  const query = String($('yt-search-input')?.value ?? state.importUI.ytQuery ?? '').trim();
+  if (!query) {
+    toast('Digite o que você quer buscar no YouTube.');
+    return;
+  }
+  state.importUI.ytQuery = query;
+  const win = window.open(sources.youtubeSearchUrl(query), '_blank', 'noopener,noreferrer');
+  if (!win) {
+    toast('Não foi possível abrir o YouTube. Libere pop-ups ou copie o link.', { type: 'error' });
+  }
+}
+
+async function iaSearchFlow() {
+  const input = $('ia-search-input');
+  const query = String(input?.value ?? state.importUI.iaQuery ?? '').trim();
+  if (!query) {
+    toast('Digite o que você quer buscar.');
+    return;
+  }
+  state.importUI.iaQuery = query;
+  state.importUI.iaLoading = true;
+  state.importUI.iaError = '';
+  state.importUI.iaResults = null;
+  state.importUI.expanded = '';
+  state.importUI.itemInfo = null;
+  refreshImportSection();
+  try {
+    state.importUI.iaResults = await sources.searchArchive(query);
+  } catch (error) {
+    state.importUI.iaError = error?.message || 'Falha na busca no Internet Archive.';
+  } finally {
+    state.importUI.iaLoading = false;
+    refreshImportSection();
+  }
+}
+
+async function iaExpandFlow(identifier) {
+  const ui = state.importUI;
+  if (!identifier) return;
+  if (ui.expanded === identifier) {
+    ui.expanded = '';
+    ui.itemInfo = null;
+    refreshImportSection();
+    return;
+  }
+  ui.expanded = identifier;
+  ui.itemLoading = identifier;
+  ui.itemInfo = null;
+  refreshImportSection();
+  try {
+    const info = await sources.archiveItemInfo(identifier);
+    ui.itemInfo = { identifier, ...info };
+  } catch (error) {
+    toast(error?.message || 'Falha ao carregar o item.', { type: 'error' });
+    ui.expanded = '';
+  } finally {
+    ui.itemLoading = '';
+    refreshImportSection();
+  }
+}
+
+async function iaDownloadFlow(identifier, name, url) {
+  if (state.importUI.downloading) {
+    toast('Já existe um download em andamento.');
+    return;
+  }
+  const confirmed = await confirmAction({
+    title: 'Baixar música?',
+    message: `Baixar “${name}” do Internet Archive? O Vynl só oferece downloads de fontes que permitem; confira a licença do item e use apenas o que os direitos permitirem.`,
+    confirmLabel: 'Baixar',
+    cancelLabel: 'Cancelar',
+  });
+  if (!confirmed) return;
+  state.importUI.downloading = `${identifier}/${name}`;
+  refreshImportSection();
+  const progressKey = `${identifier}/${name}`;
+  try {
+    const blob = await sources.downloadArchiveFile(url, ({ received, total }) => {
+      const el = document.querySelector(`[data-ia-progress="${CSS.escape(progressKey)}"]`);
+      if (el) el.textContent = total ? `${formatBytes(received)} / ${formatBytes(total)}` : formatBytes(received);
+    });
+    const file = new File([blob], name, { type: blob.type || 'audio/mpeg' });
+    if (store.findDuplicate(file.name, file.size)) {
+      toast('Essa música já está na biblioteca.');
+      return;
+    }
+    const meta = await parseAudioFile(file);
+    const id = makeId();
+    await putAudio(id, file);
+    let hasCover = false;
+    if (meta.coverBlob) {
+      try {
+        await putCover(id, meta.coverBlob);
+        hasCover = true;
+      } catch (error) {
+        console.error('Falha ao salvar capa', error);
+      }
+    }
+    store.addTrack({
+      id,
+      title: meta.title,
+      artist: meta.artist,
+      album: meta.album,
+      genre: meta.genre,
+      duration: meta.duration,
+      year: meta.year,
+      trackNumber: meta.trackNumber,
+      fileName: file.name,
+      mime: file.type || 'audio/mpeg',
+      size: file.size,
+      createdAt: Date.now(),
+      favorite: false,
+      hasCover,
+      source: 'download',
+      originLabel: 'Internet Archive',
+    });
+    toast('Música baixada e adicionada à biblioteca.');
+    refreshCurrentView({ preserveScroll: true });
+  } catch (error) {
+    console.error('Falha no download', error);
+    toast(error?.message || 'Falha no download.', { type: 'error' });
+  } finally {
+    state.importUI.downloading = '';
+    refreshImportSection();
+  }
 }
 
 // ---------- Fila e timer ----------
@@ -1899,6 +2901,8 @@ function openEditDialog(trackId) {
   $('edit-artist').value = track.artist || '';
   $('edit-album').value = track.album || '';
   $('edit-genre').value = track.genre || '';
+  $('edit-year').value = track.year ? String(track.year) : '';
+  $('edit-track-number').value = track.trackNumber ? String(track.trackNumber) : '';
   $('edit-cover-input').value = '';
   renderEditCover();
   const dialog = $('edit-dialog');
@@ -1919,11 +2923,15 @@ async function handleEditSubmit(event) {
     $('edit-title').focus();
     return;
   }
+  const yearValue = Number($('edit-year').value) || 0;
+  const trackNumberValue = Number($('edit-track-number').value) || 0;
   const patch = {
     title,
     artist: $('edit-artist').value.trim(),
     album: $('edit-album').value.trim(),
     genre: $('edit-genre').value.trim(),
+    year: yearValue > 1800 && yearValue < 2200 ? yearValue : 0,
+    trackNumber: trackNumberValue > 0 && trackNumberValue < 500 ? trackNumberValue : 0,
   };
   try {
     if (state.edit.coverBlob) {
@@ -2041,11 +3049,7 @@ function handleClick(event) {
 
   const importTrigger = target.closest('[data-open-import]');
   if (importTrigger) {
-    if (state.importRunning) {
-      toast('Já existe uma importação em andamento.');
-      return;
-    }
-    $('file-input').click();
+    navigate('import');
     return;
   }
 
@@ -2075,8 +3079,78 @@ function handleClick(event) {
 
     switch (action) {
       case 'go-back':
-        navigate('playlists');
+        if (['artist', 'album', 'folder'].includes(state.route.name)) navigate('library');
+        else navigate('playlists');
         break;
+      case 'set-cat': {
+        const cat = actionEl.dataset.cat || 'all';
+        state.library.cat = cat;
+        document.querySelectorAll('#cat-chips .chip').forEach((chip) => {
+          chip.classList.toggle('is-active', chip.dataset.cat === cat);
+        });
+        refreshLibrary();
+        $('view').scrollTo({ top: 0 });
+        break;
+      }
+      case 'pick-genre':
+        state.library = { q: '', genre: actionEl.dataset.genre || '', cat: 'all' };
+        navigate('library');
+        break;
+      case 'add-folder':
+        addFolderFlow();
+        break;
+      case 'refresh-folder':
+        if (id) refreshFolderFlow(id);
+        break;
+      case 'remove-folder':
+        if (id) removeFolderFlow(id);
+        break;
+      case 'rescan-folders':
+        rescanAllFlow();
+        break;
+      case 'folder-open':
+      case 'folder-open-root': {
+        const folderKey = actionEl.dataset.folder || '';
+        if (folderKey) navigate(`folder/${encodeURIComponent(folderKey)}`);
+        break;
+      }
+      case 'open-folders-cat':
+        state.library.cat = 'folders';
+        navigate('library');
+        break;
+      case 'pick-files':
+        $('file-input').click();
+        break;
+      case 'yt-search':
+        ytSearchFlow();
+        break;
+      case 'yt-open-search':
+        ytOpenSearchFlow();
+        break;
+      case 'ia-search':
+        iaSearchFlow();
+        break;
+      case 'ia-expand':
+        iaExpandFlow(actionEl.dataset.identifier || '');
+        break;
+      case 'ia-download':
+        iaDownloadFlow(
+          actionEl.dataset.identifier || '',
+          actionEl.dataset.name || '',
+          actionEl.dataset.url || ''
+        );
+        break;
+      case 'toggle-mute':
+        player.toggleMute();
+        updateNowControls();
+        break;
+      case 'save-yt-key': {
+        const input = $('settings-yt-key');
+        store.updateSettings({ youtubeApiKey: String(input?.value || '').trim() });
+        vibrate(8);
+        toast('Chave da API do YouTube salva.');
+        break;
+      }
       case 'play-all': {
         const ids = store.queryTracks({}).map((track) => track.id);
         if (!ids.length) {
@@ -2125,11 +3199,11 @@ function handleClick(event) {
         break;
       }
       case 'genre-from-home':
-        state.library = { q: '', genre: actionEl.dataset.genre || '' };
+        state.library = { q: '', genre: actionEl.dataset.genre || '', cat: 'all' };
         navigate('library');
         break;
       case 'reset-filters':
-        state.library = { q: '', genre: '' };
+        state.library = { q: '', genre: '', cat: state.library.cat || 'all' };
         renderRoute({ preserveScroll: true });
         break;
       case 'open-sort':
@@ -2294,6 +3368,15 @@ function handleInput(event) {
     const value = Number(target.value);
     player.setVolume(value);
     target.style.setProperty('--fill', `${Math.round(value * 100)}%`);
+  } else if (target.id === 'now-volume') {
+    const value = Number(target.value);
+    player.setVolume(value);
+    target.style.setProperty('--fill', `${Math.round(value * 100)}%`);
+    updateNowControls();
+  } else if (target.id === 'yt-search-input') {
+    state.importUI.ytQuery = target.value;
+  } else if (target.id === 'ia-search-input') {
+    state.importUI.iaQuery = target.value;
   }
 }
 
@@ -2305,6 +3388,11 @@ function handleChange(event) {
     store.updateSettings({ autoRadio: checked });
     vibrate(8);
     toast(checked ? 'Rádio automática ligada.' : 'Rádio automática desligada.');
+  } else if (target.id === 'settings-autoscan') {
+    const checked = Boolean(target.checked);
+    store.updateSettings({ autoScanFolders: checked });
+    vibrate(8);
+    toast(checked ? 'Varredura automática ao abrir ligada.' : 'Varredura automática desligada.');
   } else if (target.id === 'bg-image-input') {
     const file = target.files?.[0];
     target.value = '';
@@ -2401,6 +3489,8 @@ function bindEvents() {
   window.addEventListener('pointerup', commitSeek);
   window.addEventListener('pointercancel', commitSeek);
 
+
+
   $('edit-cover-pick').addEventListener('click', () => {
     $('edit-cover-input').click();
   });
@@ -2425,7 +3515,10 @@ function bindEvents() {
     state.importSummary = null;
     state.importRunning = false;
     if (summary) {
-      if (summary.imported) {
+      if (summary.scan) {
+        if (summary.imported) toast(`Varredura concluída: ${library.formatScanSummary(summary)}.`);
+        else if (summary.failed) toast('Algumas arquivos não puderam ser importados.', { type: 'error' });
+      } else if (summary.imported) {
         toast(`${plural(summary.imported, 'música adicionada', 'músicas adicionadas')}.`);
       } else if (summary.failed) {
         toast('Não foi possível importar os arquivos.', { type: 'error' });
@@ -2454,6 +3547,19 @@ function bindEvents() {
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && state.playerOpen && !document.querySelector('dialog[open]')) {
       closePlayer();
+      return;
+    }
+    if (event.key === 'Enter') {
+      const target = event.target;
+      if (target instanceof HTMLElement) {
+        if (target.id === 'yt-search-input') {
+          event.preventDefault();
+          ytSearchFlow();
+        } else if (target.id === 'ia-search-input') {
+          event.preventDefault();
+          iaSearchFlow();
+        }
+      }
     }
   });
 
@@ -2550,6 +3656,14 @@ function handleNativeBack() {
     navigate('playlists', { replace: true });
     return;
   }
+  if (['artist', 'album', 'folder'].includes(state.route.name)) {
+    navigate('library', { replace: true });
+    return;
+  }
+  if (state.route.name === 'import') {
+    navigate('home', { replace: true });
+    return;
+  }
   if (state.route.name !== 'home') {
     navigate('home', { replace: true });
     return;
@@ -2595,6 +3709,21 @@ async function init() {
   renderRoute({ preserveScroll: true });
   if (document.readyState === 'complete') registerServiceWorker();
   else window.addEventListener('load', registerServiceWorker, { once: true });
+  maybeRunAutoScan();
+}
+
+async function maybeRunAutoScan() {
+  try {
+    const result = await library.maybeAutoScanFolders();
+    if (!result) return;
+    const { totals } = result;
+    if (totals.imported) {
+      toast(`${plural(totals.imported, 'nova música', 'novas músicas')} encontrada(s) nas suas pastas.`);
+      refreshCurrentView({ preserveScroll: true });
+    }
+  } catch (error) {
+    console.error('Falha na varredura automática', error);
+  }
 }
 
 init();

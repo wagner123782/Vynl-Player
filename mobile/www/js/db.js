@@ -1,7 +1,7 @@
 const DB_NAME = 'vynl-mobile';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const LIBRARY_STORES = ['audio', 'covers'];
-const STORES = [...LIBRARY_STORES, 'backgrounds'];
+const STORES = [...LIBRARY_STORES, 'backgrounds', 'handles'];
 const BACKGROUND_KEY = 'app';
 
 let dbPromise = null;
@@ -79,6 +79,29 @@ export function deleteBackground() {
 
 export function clearLibraryData() {
   return Promise.all(LIBRARY_STORES.map((name) => run(name, 'readwrite', (store) => store.clear())));
+}
+
+// Handles de pastas (File System Access API) para varredura em navegadores desktop.
+export function putFolderHandle(key, handle) {
+  return run('handles', 'readwrite', (store) => store.put(handle, key));
+}
+
+export function getFolderHandle(key) {
+  return run('handles', 'readonly', (store) => store.get(key));
+}
+
+export function getAllFolderHandles() {
+  return run('handles', 'readonly', (store) => store.getAllKeys()).then((keys) =>
+    Promise.all((keys || []).map((key) => getFolderHandle(key).then((handle) => ({ key, handle }))))
+  );
+}
+
+export function deleteFolderHandle(key) {
+  return run('handles', 'readwrite', (store) => store.delete(key));
+}
+
+export function clearFolderHandles() {
+  return run('handles', 'readwrite', (store) => store.clear());
 }
 
 export async function storageEstimate() {

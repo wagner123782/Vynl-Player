@@ -32,6 +32,8 @@ function defaultSettings() {
     autoRadio: false,
     firstRun: true,
     lastImportAt: 0,
+    autoScanFolders: true,
+    youtubeApiKey: '',
   };
 }
 
@@ -39,6 +41,8 @@ const state = {
   tracks: [],
   playlists: [],
   history: [],
+  folders: [],
+  ignored: [],
   settings: defaultSettings(),
 };
 
@@ -51,8 +55,12 @@ function persist() {
   }
 }
 
+const TRACK_SOURCES = ['file', 'folder', 'download'];
+
 function sanitizeTrack(raw) {
   if (!raw || typeof raw.id !== 'string' || !raw.id) return null;
+  const year = Math.round(Number(raw.year) || 0);
+  const trackNumber = Math.round(Number(raw.trackNumber) || 0);
   return {
     id: raw.id,
     title: String(raw.title || 'Sem título').slice(0, 240),
@@ -66,6 +74,27 @@ function sanitizeTrack(raw) {
     createdAt: Number(raw.createdAt) || Date.now(),
     favorite: Boolean(raw.favorite),
     hasCover: Boolean(raw.hasCover),
+    source: TRACK_SOURCES.includes(raw.source) ? raw.source : 'file',
+    folderId: String(raw.folderId || ''),
+    folderPath: String(raw.folderPath || '').slice(0, 600),
+    fileUri: String(raw.fileUri || '').slice(0, 900),
+    year: year > 1800 && year < 2200 ? year : 0,
+    trackNumber: trackNumber > 0 && trackNumber < 500 ? trackNumber : 0,
+    modifiedAt: Math.max(0, Number(raw.modifiedAt) || 0),
+    originLabel: String(raw.originLabel || '').slice(0, 120),
+  };
+}
+
+function sanitizeFolder(raw) {
+  if (!raw || typeof raw !== 'object' || !raw.uri) return null;
+  return {
+    id: String(raw.id || `fd-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`),
+    uri: String(raw.uri).slice(0, 900),
+    name: String(raw.name || 'Músicas').slice(0, 120),
+    platform: raw.platform === 'web' ? 'web' : 'native',
+    handleKey: String(raw.handleKey || ''),
+    addedAt: Number(raw.addedAt) || Date.now(),
+    lastScanAt: Math.max(0, Number(raw.lastScanAt) || 0),
   };
 }
 
@@ -99,6 +128,12 @@ export function initStore() {
       state.tracks = tracks;
       state.playlists = playlists;
       state.history = history;
+      state.folders = Array.isArray(raw.folders)
+        ? raw.folders.map(sanitizeFolder).filter(Boolean)
+        : [];
+      state.ignored = Array.isArray(raw.ignored)
+        ? [...new Set(raw.ignored.map(String).filter(Boolean))].slice(0, 5000)
+        : [];
       state.settings = { ...defaultSettings(), ...(raw.settings && typeof raw.settings === 'object' ? raw.settings : {}) };
     }
   } catch {
@@ -131,6 +166,83 @@ export function getSettings() {
   return state.settings;
 }
 
+// ---------- Pastas de música ----------
+
+export function getFolders() {
+  return state.folders;
+}
+
+export function getFolder(id) {
+  return state.folders.find((folder) => folder.id === id) || null;
+}
+
+export function addFolder(folder) {
+  const clean = sanitizeFolder(folder);
+  if (!clean) return null;
+  const existing = state.folders.find((item) => item.uri === clean.uri);
+  if (existing) {
+    existing.name = clean.name || existing.name;
+    existing.platform = clean.platform;
+    existing.handleKey = clean.handleKey || existing.handleKey;
+    persist();
+    emit('folders');
+    return existing;
+  }
+  state.folders.push(clean);
+  persist();
+  emit('folders');
+  return clean;
+}
+
+export function updateFolder(id, patch) {
+  const folder = getFolder(id);
+  if (!folder) return null;
+  Object.assign(folder, patch && typeof patch === 'object' ? patch : {});
+  persist();
+  emit('folders');
+  return folder;
+}
+
+export function removeFolder(id) {
+  const folder = getFolder(id);
+  if (!folder) return null;
+  state.folders = state.folders.filter((item) => item.id !== id);
+  persist();
+  emit('folders');
+  return folder;
+}
+
+// ---------- Arquivos ignorados (removidos da biblioteca sem apagar o original) ----------
+
+export function isIgnored(key) {
+  return state.ignored.includes(String(key || ''));
+}
+
+export function addIgnored(key) {
+  const clean = String(key || '');
+  if (!clean || state.ignored.includes(clean)) return false;
+  state.ignored.push(clean);
+  if (state.ignored.length > 5000) state.ignored.splice(0, state.ignored.length - 5000);
+  persist();
+  return true;
+}
+
+export function removeIgnored(key) {
+  const clean = String(key || '');
+  const before = state.ignored.length;
+  state.ignored = state.ignored.filter((item) => item !== clean);
+  if (state.ignored.length === before) return false;
+  persist();
+  return true;
+}
+
+export function clearIgnored() {
+  if (!state.ignored.length) return false;
+  state.ignored = [];
+  persist();
+  return true;
+}
+
 export function updateSettings(patch) {
   state.settings = { ...state.settings, ...patch };
   persist();
@@ -153,6 +265,18 @@ export function findDuplicate(fileName, size) {
   return state.tracks.find((track) => track.fileName === name && track.size === bytes) || null;
 }
 
+export function findByFileUri(uri) {
+  const clean = String(uri || '');
+  if (!clean) return null;
+  return state.tracks.find((track) => track.fileUri === clean) || null;
+}
+
+// Chave estável de um arquivo vindo de pasta web (File System Access API),
+// já que handles não expõem um URI estável como o content:// do Android.
+export function webFileKey(folderId, relativePath) {
+  return `web::${folderId}::${relativePath}`;
+}
+
 export function updateTrack(id, patch) {
   const index = state.tracks.findIndex((track) => track.id === id);
   if (index < 0) return null;
@@ -173,7 +297,7 @@ export function toggleFavorite(id) {
   return next;
 }
 
-export async function removeTrack(id) {
+export async function removeTrack(id, options = {}) {
   const track = getTrack(id);
   if (!track) return false;
   state.tracks = state.tracks.filter((item) => item.id !== id);
@@ -181,6 +305,7 @@ export async function removeTrack(id) {
     playlist.trackIds = playlist.trackIds.filter((trackId) => trackId !== id);
   });
   state.history = state.history.filter((entry) => entry.trackId !== id);
+  if (options.ignoreUri && track.fileUri) addIgnored(track.fileUri);
   persist();
   emit('tracks', { type: 'remove', id });
   emit('playlists');
@@ -221,6 +346,7 @@ export async function clearLibrary() {
   state.tracks = [];
   state.playlists = [];
   state.history = [];
+  state.ignored = [];
   persist();
   emit('tracks', { type: 'clear' });
   emit('playlists', { type: 'clear' });
@@ -301,6 +427,174 @@ export function genres() {
   return [...set].sort((a, b) => a.localeCompare(b, 'pt-BR'));
 }
 
+export const UNKNOWN_ARTIST = 'Artista desconhecido';
+export const UNKNOWN_ALBUM = 'Sem álbum';
+
+function trackCount(list) {
+  return list.length;
+}
+
+function sumDuration(list) {
+  return list.reduce((sum, track) => sum + (track.duration || 0), 0);
+}
+
+function pickCoverTrack(list) {
+  return list.find((track) => track.hasCover) || list[0] || null;
+}
+
+function compareNames(a, b) {
+  return String(a).localeCompare(String(b), 'pt-BR', { sensitivity: 'base' });
+}
+
+export function artists() {
+  const map = new Map();
+  state.tracks.forEach((track) => {
+    const name = track.artist || UNKNOWN_ARTIST;
+    if (!map.has(name)) map.set(name, []);
+    map.get(name).push(track);
+  });
+  return [...map.entries()]
+    .map(([name, list]) => {
+      const cover = pickCoverTrack(list);
+      const albums = new Set(list.map((track) => track.album).filter(Boolean));
+      let addedAt = 0;
+      list.forEach((track) => {
+        if ((track.createdAt || 0) > addedAt) addedAt = track.createdAt || 0;
+      });
+      return {
+        name,
+        count: trackCount(list),
+        albumCount: albums.size,
+        duration: sumDuration(list),
+        coverTrackId: cover ? cover.id : '',
+        addedAt,
+      };
+    })
+    .sort((a, b) => compareNames(a.name, b.name));
+}
+
+export function getArtist(name) {
+  const target = normalizeText(name);
+  return (
+    artists().find((artist) => normalizeText(artist.name) === target) || null
+  );
+}
+
+export function artistTracks(name) {
+  const target = normalizeText(name);
+  return state.tracks
+    .filter((track) => normalizeText(track.artist || UNKNOWN_ARTIST) === target)
+    .sort((a, b) => compareNames(a.album || '', b.album || '') || (a.trackNumber || 999) - (b.trackNumber || 999) || compareNames(a.title, b.title));
+}
+
+export function albums() {
+  const map = new Map();
+  state.tracks.forEach((track) => {
+    if (!track.album) return;
+    const artist = track.artist || UNKNOWN_ARTIST;
+    const key = `${normalizeText(artist)}||${normalizeText(track.album)}`;
+    if (!map.has(key)) map.set(key, { key, artist, album: track.album, list: [] });
+    map.get(key).list.push(track);
+  });
+  return [...map.values()]
+    .map((entry) => {
+      const cover = pickCoverTrack(entry.list);
+      let year = 0;
+      let addedAt = 0;
+      entry.list.forEach((track) => {
+        if (track.year && (!year || track.year < year)) year = track.year;
+        if ((track.createdAt || 0) > addedAt) addedAt = track.createdAt || 0;
+      });
+      const sorted = [...entry.list].sort(
+        (a, b) =>
+          (a.trackNumber || 999) - (b.trackNumber || 999) || compareNames(a.title, b.title)
+      );
+      return {
+        key: entry.key,
+        name: entry.album,
+        artist: entry.artist,
+        year,
+        count: trackCount(entry.list),
+        duration: sumDuration(entry.list),
+        coverTrackId: cover ? cover.id : '',
+        trackIds: sorted.map((track) => track.id),
+        addedAt,
+      };
+    })
+    .sort((a, b) => compareNames(a.name, b.name) || compareNames(a.artist, b.artist));
+}
+
+export function getAlbum(key) {
+  const target = String(key || '');
+  return albums().find((album) => album.key === target) || null;
+}
+
+export function albumTracks(album) {
+  if (!album) return [];
+  return album.trackIds.map((id) => getTrack(id)).filter(Boolean);
+}
+
+export function folderGroups(folderId) {
+  const target = folderId ? String(folderId) : '';
+  const map = new Map();
+  state.tracks.forEach((track) => {
+    if (!target || track.folderId === target) {
+      const path = track.folderPath || '';
+      if (!map.has(path)) map.set(path, []);
+      map.get(path).push(track);
+    }
+  });
+  return [...map.entries()]
+    .map(([path, list]) => {
+      const segments = path ? path.split('/') : [];
+      const cover = pickCoverTrack(list);
+      return {
+        path,
+        name: segments.length ? segments[segments.length - 1] : 'Raiz',
+        count: trackCount(list),
+        duration: sumDuration(list),
+        coverTrackId: cover ? cover.id : '',
+      };
+    })
+    .sort((a, b) => compareNames(a.path || 'zzz', b.path || 'zzz'));
+}
+
+export function tracksInFolder(folderId, path) {
+  const targetPath = String(path || '');
+  return state.tracks.filter((track) => track.folderId === String(folderId || '') && (track.folderPath || '') === targetPath);
+}
+
+export function subFoldersOf(folderId, path) {
+  const prefix = path ? `${path}/` : '';
+  const set = new Map();
+  state.tracks.forEach((track) => {
+    if (track.folderId !== String(folderId || '')) return;
+    const folderPath = track.folderPath || '';
+    if (!folderPath.startsWith(prefix) || folderPath === path) return;
+    const rest = folderPath.slice(prefix.length);
+    const segment = rest.split('/')[0];
+    if (!segment) return;
+    const childPath = prefix ? `${path}/${segment}` : segment;
+    if (!set.has(childPath)) set.set(childPath, { path: childPath, name: segment, count: 0 });
+    set.get(childPath).count += 1;
+  });
+  return [...set.values()].sort((a, b) => compareNames(a.name, b.name));
+}
+
+export function mostPlayed(limit = 100) {
+  return state.history
+    .filter((entry) => getTrack(entry.trackId))
+    .sort((a, b) => b.count - a.count || b.playedAt - a.playedAt)
+    .slice(0, limit)
+    .map((entry) => ({ ...entry, track: getTrack(entry.trackId) }));
+}
+
+export function recentAdded(limit = 100) {
+  return [...state.tracks]
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .slice(0, limit);
+}
+
 export function stats() {
   let duration = 0;
   let favorites = 0;
@@ -315,11 +609,19 @@ export function queryTracks(filters = {}) {
   const q = normalizeText(filters.q || '');
   const genre = filters.genre || '';
   const favOnly = Boolean(filters.favOnly);
+  const artistFilter = normalizeText(filters.artist || '');
+  const albumFilter = normalizeText(filters.album || '');
+  const folderId = filters.folderId || '';
+  const folderPath = filters.folderPath;
   const sort = filters.sort || state.settings.sort || 'recent';
 
   let list = state.tracks.filter((track) => {
     if (favOnly && !track.favorite) return false;
     if (genre && track.genre !== genre) return false;
+    if (artistFilter && normalizeText(track.artist || UNKNOWN_ARTIST) !== artistFilter) return false;
+    if (albumFilter && normalizeText(track.album) !== albumFilter) return false;
+    if (folderId && track.folderId !== folderId) return false;
+    if (folderPath !== undefined && (track.folderPath || '') !== folderPath) return false;
     if (q) {
       const haystack = normalizeText(
         `${track.title} ${track.artist} ${track.album} ${track.genre} ${track.fileName}`
@@ -338,10 +640,19 @@ export function queryTracks(filters = {}) {
     list = [...list].sort(byTitle);
   } else if (sort === 'artist') {
     list = [...list].sort(byArtist);
+  } else if (sort === 'album') {
+    list = [...list].sort(
+      (a, b) =>
+        (a.album || 'zzz').localeCompare(b.album || 'zzz', 'pt-BR', { sensitivity: 'base' }) ||
+        (a.trackNumber || 999) - (b.trackNumber || 999) ||
+        byTitle(a, b)
+    );
   } else if (sort === 'duration') {
     list = [...list].sort((a, b) => b.duration - a.duration || byTitle(a, b));
   } else if (sort === 'oldest') {
     list = [...list].sort((a, b) => a.createdAt - b.createdAt);
+  } else if (sort === 'added') {
+    list = [...list].sort((a, b) => b.createdAt - a.createdAt);
   } else {
     list = [...list].sort((a, b) => Number(b.favorite) - Number(a.favorite) || b.createdAt - a.createdAt);
   }

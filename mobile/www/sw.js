@@ -1,4 +1,4 @@
-const CACHE = 'vynl-mobile-v2';
+const CACHE = 'vynl-mobile-v3';
 
 const ASSETS = [
   './',
@@ -9,8 +9,10 @@ const ASSETS = [
   './js/app.js',
   './js/db.js',
   './js/icons.js',
+  './js/library.js',
   './js/media.js',
   './js/player.js',
+  './js/sources.js',
   './js/store.js',
   './js/themes.js',
   './js/utils.js',
